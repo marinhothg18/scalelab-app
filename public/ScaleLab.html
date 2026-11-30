@@ -1855,6 +1855,13 @@ body.mp-gaveta-on #fn-dentro{margin-right:350px}
 .fx-nav-novo{margin-left:auto;font-style:normal;font-size:9px;font-weight:800;letter-spacing:.06em;background:#5B5BF6;color:#fff;border-radius:99px;padding:2px 7px}
 .v2-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
 .v2-cards.c5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.v2-cards.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+/* Resultado do funil (30/11/2026): a linha do meio tem 5 cards; o nome do card fica numa linha só */
+.v2-cards.rs-l2{grid-template-columns:minmax(0,.85fr) minmax(0,1.05fr) minmax(0,1.05fr) minmax(0,1.2fr) minmax(0,.85fr)}
+.rs-l2 .v2-k .r{letter-spacing:.05em;white-space:nowrap;overflow:hidden}
+.rs-desc{display:grid;gap:2px;margin-top:4px;font-variant-numeric:tabular-nums}
+.rs-desc div{display:flex;justify-content:space-between;gap:8px}
+.rs-desc b{color:var(--text);font-weight:700;white-space:nowrap}
 .v2-k{background:var(--bg2);border:1px solid var(--v2-linha);border-radius:14px;padding:13px 15px;min-width:0}
 .v2-k .r{font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--text2);font-weight:800;display:flex;gap:6px;align-items:center}
 .v2-k .v{font-size:25px;font-weight:800;letter-spacing:-.03em;margin-top:4px;font-variant-numeric:tabular-nums;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2368,8 +2375,8 @@ body.mp-gaveta-on #fn-dentro{margin-right:350px}
 .v2-lista-pg .sub{display:block;font-size:11px;color:var(--text2);margin-top:1px}
 .v2-pergunta{width:100%;min-height:62px;resize:vertical;background:var(--bg3);border:1px solid var(--v2-linha);border-radius:10px;padding:10px 12px;color:var(--text);font-family:inherit;font-size:13px;box-sizing:border-box}
 @container fx (max-width:900px){ .v2-2col,.v2-2col.l{grid-template-columns:minmax(0,1fr)} }
-@container fx (max-width:760px){ .v2-cards,.v2-cards.c5{grid-template-columns:repeat(2,minmax(0,1fr))} }
-@media (max-width:700px){ .v2-cards,.v2-cards.c5{grid-template-columns:repeat(2,minmax(0,1fr))} .v2-2col,.v2-2col.l{grid-template-columns:minmax(0,1fr)}
+@container fx (max-width:760px){ .v2-cards,.v2-cards.c5,.v2-cards.c3{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media (max-width:700px){ .v2-cards,.v2-cards.c5,.v2-cards.c3{grid-template-columns:repeat(2,minmax(0,1fr))} .v2-2col,.v2-2col.l{grid-template-columns:minmax(0,1fr)}
   .v2-mod{padding:16px} .v2-barl{grid-template-columns:minmax(0,1fr) auto} .v2-barl .v2-trilho{grid-column:1 / -1;grid-row:2} }
 /* links e canais · produtos */
 .lc-code{display:block;font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:12px;line-height:1.6;background:var(--bg3);border:1px solid var(--border);
@@ -41405,16 +41412,33 @@ function rsPintar(){
     '<span>O gasto dos dias já lidos fica guardado aqui; a tela completa sozinha em alguns segundos.</span></div></div>';
   if(d.erros && d.erros.length) avisos += '<div class="v2-alerta warn"><div><b>A Utmify não respondeu por inteiro</b><span>'+fnEsc(d.erros.join(' · '))+'</span></div></div>';
 
+  // 30/11/2026, pedido do Thiago: em cima o bruto, como na Análise de tráfego; no meio o que sobra de verdade,
+  // com tudo que foi descontado e o ROI final (acima de 1,00x é lucro); embaixo o que já tinha.
+  var pct = function(n){ return String(n).replace('.',','); };
+  var plats = c.plataformas || [], plat = plats.length === 1 ? (FN_PLAT_NOME[plats[0]] || plats[0]) : (plats.length ? 'Checkout' : 'Payt');
+  var ds = c.descontos || {}, bruto = c.bruto != null ? c.bruto : c.faturamento;
+  var roasB = c.roasBruto != null ? c.roasBruto : c.roas, acimaB = roasB >= c.roasAlvo;
+  var linhaDesc = function(nome, v){ return v > 0.005 ? '<div><span>'+nome+'</span><b>'+v2Din(v)+'</b></div>' : ''; };
+  var desc = linhaDesc(plat+' (taxa e juros)', ds.gateway) + linhaDesc('Reembolsos', ds.reembolso) +
+             linhaDesc('Imposto '+pct(c.aliquota)+'%', ds.imposto) + linhaDesc('Imposto FB '+pct(c.aliquotaFb)+'%', ds.impostoFb) +
+             linhaDesc('Custo do produto', ds.custoProduto);
   var cards =
     '<div class="v2-cards">'+
+      v2Card('💵 Faturamento bruto', v2Din(bruto), c.vendas+' venda'+s(c.vendas)+' aprovada'+s(c.vendas)+' · total pago, com juros')+
       v2Card('💸 Investimento', v2Din(c.investimento), d.semRegra ? 'Meta Ads · projeto todo' : 'Meta Ads · '+d.contas+' conta'+s(d.contas)+' · só campanhas deste funil')+
-      v2Card('💵 Faturamento líquido', v2Din(c.faturamento), c.vendas+' venda'+s(c.vendas)+' aprovada'+s(c.vendas)+' · Payt')+
-      v2Card('📈 ROAS', v2X(c.roas), 'alvo '+v2X(c.roasAlvo)+' · <b class="'+(acima?'v2-bom':'v2-meio')+'">'+(acima?'acima':'abaixo')+'</b>', c.investimento ? (acima?'bom':'ruim') : '')+
-      v2Card('💰 Margem de contribuição', v2Din(c.margem), 'após imposto '+String(c.aliquota).replace('.',',')+'% e imposto FB '+String(c.aliquotaFb).replace('.',',')+'%', c.margem >= 0 ? 'bom' : 'ruim')+
-    '</div><div class="v2-cards">'+
+      v2Card('📈 ROAS', v2X(roasB), 'faturamento bruto ÷ investimento', c.investimento ? (acimaB?'bom':'ruim') : '')+
+      v2Card('💰 Lucro', v2Din(c.lucro != null ? c.lucro : bruto - c.investimento), 'faturamento bruto − investimento', (c.lucro != null ? c.lucro : bruto - c.investimento) >= 0 ? 'bom' : 'ruim')+
+    '</div><div class="v2-cards c5 rs-l2">'+
       v2Card('🎯 CPA'+(c.principal ? ' (produto principal)' : ''), c.vendasPrincipal ? v2Din(c.cpa) : '—',
              c.principal ? 'CPA máx. que empata: '+v2Din(c.cpaMax) : 'cadastre o produto principal nos Ajustes',
              c.vendasPrincipal && c.cpaMax > 0 && c.cpa > c.cpaMax ? 'ruim' : '')+
+      v2Card('🏦 Faturamento líquido', v2Din(c.faturamento), 'o que '+(plats.length > 1 ? 'os checkouts repassaram' : 'a '+plat+' repassou')+
+             ' · ROAS líquido <b class="'+(c.investimento ? (acima?'v2-bom':'v2-meio') : '')+'">'+v2X(c.roas)+'</b> · alvo '+v2X(c.roasAlvo))+
+      v2Card('✂️ Descontado', v2Din(ds.total || 0), desc ? '<div class="rs-desc">'+desc+'</div>' : 'nada descontado no período')+
+      v2Card('💰 Margem de contribuição', v2Din(c.margem), 'bruto − descontado − investimento', c.margem >= 0 ? 'bom' : 'ruim')+
+      v2Card('📈 ROI final', c.roiFinal != null ? v2X(c.roiFinal) : '—', '(bruto − descontado) ÷ investimento · 1,00x empata',
+             c.roiFinal != null ? (c.roiFinal >= 1 ? 'bom' : 'ruim') : '')+
+    '</div><div class="v2-cards c3">'+
       v2Card('🎟 Ticket médio', v2Din(c.ticket), 'por cliente · ver LTV ›', '', "fnAba('assin')")+
       v2Card('👥 Clientes únicos', fnNum(c.clientes), 'CAC '+v2Din(c.cac))+
       v2Card('↩ Reembolso', v2Pct(c.reembolsoPct/100), v2Din(c.reembolso)+' · '+c.chargebacks+' chargeback'+s(c.chargebacks), c.reembolsoPct > 5 ? 'ruim' : '')+

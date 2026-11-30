@@ -69,3 +69,27 @@ test('o líquido da Payt sai da divisão do dinheiro', async (t) => {
     assert.strictEqual((await venda('PERRO')).liquido, null);
   });
 });
+
+// Resultado do funil (30/11/2026): em cima o bruto, como na Análise; embaixo o que foi descontado e o ROI final.
+// A conta tem que fechar: bruto − descontado − investimento = margem.
+test('o Resultado do funil mostra o bruto, o descontado e o ROI final', async () => {
+  const hoje = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
+  const funil = [{ id: 'f1', nome: 'Funil', projeto: 'P1', fontes: [], ligacoes: [], _updatedAt: Date.now(),
+    etapas: [{ id: 'pag', nome: 'Página', tipo: 'vsl', url: 'https://site.test/vsl', x: 0, y: 0 },
+             { id: 'ck', nome: 'Checkout', tipo: 'checkout', produto: 'Curso Foco', url: '', x: 10, y: 10 }] }];
+  assert.strictEqual((await chamar('PUT', '/api/store/sl_funis', { token: tmx, corpo: funil })).status, 200);
+  const r = await chamar('GET', '/api/funil/resultado?funil=f1&de=' + hoje + '&ate=' + hoje + '&buscar=0', { token: tmx });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.dados));
+  const c = r.dados.cards, perto = (a, b) => assert.ok(Math.abs(a - b) < 0.01, a + ' ≠ ' + b);
+  // as 4 vendas pagas do teste de cima: 478,32 + 297 + 397 + 397, e só as duas com a divisão têm o líquido real
+  assert.strictEqual(c.vendas, 4);
+  perto(c.bruto, 1569.32);
+  perto(c.faturamento, 400.84 + 284.15 + 397 + 397);
+  perto(c.descontos.gateway, 1569.32 - (400.84 + 284.15 + 397 + 397));
+  perto(c.bruto - c.descontos.total - c.investimento, c.margem);
+  perto(c.lucro, c.bruto - c.investimento);
+  assert.deepStrictEqual(c.plataformas, ['payt']);
+  // sem investimento não tem ROI
+  assert.strictEqual(c.investimento, 0);
+  assert.strictEqual(c.roiFinal, null);
+});

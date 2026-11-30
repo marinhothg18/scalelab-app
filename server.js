@@ -17662,6 +17662,8 @@ app.get('/api/funil/resultado', authNegocio, async (req, res) => {
     pagas.forEach(o => { if (o.visitante) ckSet.add(o.visitante); });
     const checkout = ckSet.size;
     const fat = pagas.reduce((a, o) => a + liq(o), 0);
+    // bruto: o total pago, com juros, o mesmo faturamento da Análise de tráfego (30/11/2026)
+    const bruto = pagas.reduce((a, o) => a + (Number(o.valor) || 0), 0);
     const reembolso = estornos.reduce((a, o) => a + (Number(o.valor) || 0), 0);
     const clientes = new Set(pagas.map(o => o.lead || o.visitante || o.pedido || o.id)).size;
     const produtos = _produtosCfg(dbj);
@@ -17796,7 +17798,7 @@ app.get('/api/funil/resultado', authNegocio, async (req, res) => {
       if (deOutro) somarFora('outro:' + prod, prod + ' · outro projeto', o);
       else somarFora('solta:' + prod, prod + ' · não ligada a este funil', o);
     });
-    const brutoFunil = pagas.reduce((a, o) => a + (Number(o.valor) || 0), 0);
+    const brutoFunil = bruto;
     const estornosTodos = _q('SELECT COUNT(*) n, COALESCE(SUM(valor),0) v FROM pedidos WHERE dia BETWEEN ? AND ? AND estorno=1').get(per.de, per.ate);
     const conferencia = {
       total: { vendas: pagasTodas.length, valor: pagasTodas.reduce((a, o) => a + (Number(o.valor) || 0), 0) },
@@ -17810,6 +17812,14 @@ app.get('/api/funil/resultado', authNegocio, async (req, res) => {
       regra: _descRegra(f), semRegra: !regra, contas: contas.size, faltamDias: camp.faltam, erros: camp.erros,
       cards: {
         investimento: gasto, faturamento: fat, vendas: pagas.length, roas: gasto ? fat / gasto : 0, roasAlvo, roasEmpate,
+        // Pedido do Thiago (30/11/2026): em cima, o bruto como na Análise (faturamento, ROAS e lucro); embaixo, o que
+        // sobra. 'descontos' é tudo que sai do bruto até a margem, e a conta fecha: bruto − descontos − investimento =
+        // margem. ROI final = (bruto − descontos) ÷ investimento: acima de 1,00x a margem é positiva.
+        bruto, lucro: bruto - gasto, roasBruto: gasto ? bruto / gasto : 0,
+        descontos: { gateway: bruto - fat, reembolso, imposto, impostoFb, custoProduto,
+                     total: (bruto - fat) + reembolso + imposto + impostoFb + custoProduto },
+        roiFinal: gasto ? (margem + gasto) / gasto : null,
+        plataformas: [...new Set(pagas.map(o => String(o.plataforma || 'payt').toLowerCase()))],
         margem, imposto, impostoFb, custoProduto, aliquota: custos.imposto || 0, aliquotaFb: custos.impostoAds || 0,
         cpa: doPrincipal.length ? gasto / doPrincipal.length : 0, vendasPrincipal: doPrincipal.length,
         principal: principal ? principal.nome : '', cpaMax: ticketPrincipal * (1 - aliquota) - (custos.custoVenda || 0) - custosProj.porVenda,
