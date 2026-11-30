@@ -4575,6 +4575,22 @@ function _normalizarVenda(p) {
   };
 }
 
+// Líquido da Payt (30/11/2026): ela não manda um campo de líquido. Manda a divisão do dinheiro em 'commission',
+// uma lista [{ type: 'platform' | 'producer' | 'coproducer', amount }] em centavos que soma o total pago. O líquido
+// é o total menos a parte da Payt (produtor e coprodutor juntos), como na Kiwify: antes da divisão da coprodução.
+// Ex.: cartão 12x de R$ 478,32 com R$ 77,48 da Payt = R$ 400,84. Sem isto o líquido ficava vazio e a tela
+// descontava a taxa estimada de Custos.
+function _liquidoPayt(p) {
+  const cs = p && Array.isArray(p.commission) ? p.commission : null;
+  if (!cs || !cs.length) return null;
+  const pl = cs.find(c => c && String(c.type || '').toLowerCase() === 'platform');
+  const total = _num(p.transaction && p.transaction.total_price);
+  if (!pl || total === null || !(total > 0)) return null;
+  const taxa = _num(pl.amount);
+  if (taxa === null || taxa < 0 || taxa >= total) return null;
+  return Math.round(total - taxa) / 100;
+}
+
 // Como esta venda foi ligada a uma origem. Sem isso voce troca um numero ruim
 // por outro numero ruim sem saber qual e qual: 'vid' e confianca dura (o proprio
 // visitante), 'utm' e o parametro que sobreviveu, 'nenhum' e venda orfa.
@@ -15645,6 +15661,7 @@ function _pedidoRegistrar(venda, p, opts) {
     let liquido = _num(liq.valor);
     if (liquido !== null && /^transaction\./.test(liq.caminho)) liquido = liquido / 100;
     if (liquido !== null && Number(venda.valor) > 0 && liquido > Number(venda.valor) * 1.01) liquido = liquido / 100;
+    if (liquido === null) liquido = _liquidoPayt(payload);
 
     const ref = (cred && cred.s) || sessaoRef || {};
     const idPed = venda.pedidoId ? (String(venda.pedidoId).slice(0, 60) + '|' + String(venda.status || '').slice(0, 30)) : venda.id;
@@ -15768,6 +15785,24 @@ function _pessoasImportar() {
   } catch (e) { console.error('[PESSOAS] importação falhou:', e.message); }
 }
 setTimeout(_pessoasImportar, 20 * 1000);
+
+// A cada subida (30/11/2026): as vendas da Payt gravadas antes de ler o líquido ficaram sem ele. Os últimos
+// avisos crus (sl_vendas_raw, uns 50) ainda trazem a divisão do dinheiro: preenche só o líquido que está vazio.
+function _liquidoPaytDosAvisosCrus() {
+  if (!_pessoas()) return 0;
+  const raw = readDB().store[KEY_VENDAS_RAW] || [];
+  let n = 0;
+  raw.forEach(x => {
+    if (!x || (x.plataforma || 'payt') !== 'payt') return;
+    const liq = _liquidoPayt(x.payload); if (liq === null) return;
+    const v = _normalizarVenda(x.payload); if (!v.pedidoId) return;
+    const id = String(v.pedidoId).slice(0, 60) + '|' + String(v.status || '').slice(0, 30);
+    n += _q('UPDATE pedidos SET liquido=? WHERE id=? AND liquido IS NULL').run(liq, id).changes || 0;
+  });
+  if (n) console.log('[VENDAS] líquido da Payt preenchido em ' + n + ' venda' + (n === 1 ? '' : 's') + ' pelos avisos guardados.');
+  return n;
+}
+setTimeout(() => { try { _liquidoPaytDosAvisosCrus(); } catch (e) { console.error('[VENDAS] líquido da Payt:', e.message); } }, 45 * 1000);
 
 // Uma vez só (30/10/2026): até hoje o reembolso da Payt entrava como "canceled" com o
 // valor zerado (ver _normalizarVenda). O padrão é inconfundível: o mesmo pedido pago
