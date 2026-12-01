@@ -4045,15 +4045,27 @@ async function _metaSincronizar(opts) {
           r.erros.push((c.nome || c.conta) + ' (por anúncio): ' + _metaErroTxt(e));
         }
 
-        // 3) hoje, hora a hora (no fuso da conta)
-        const hs = await _metaTudo(c.id + '/insights', { level: 'campaign', fields: 'campaign_id,spend,impressions,inline_link_clicks',
-          breakdowns: 'hourly_stats_aggregated_by_advertiser_time_zone', time_range: JSON.stringify({ since: hoje, until: hoje }), limit: '500' }, cfg, 10);
+        // 3) hoje, hora a hora (no fuso da conta). Na puxada completa (de hora em hora) vem ontem junto: a última
+        // puxada do dia acontece antes da meia-noite e deixava as últimas horas pela metade (01/12/2026)
+        let desdeHora = leve ? hoje : _diaBR(t0 - 86400000);
+        const pedirHoras = desde2 => _metaTudo(c.id + '/insights', Object.assign({ level: 'campaign', fields: 'campaign_id,spend,impressions,inline_link_clicks',
+          breakdowns: 'hourly_stats_aggregated_by_advertiser_time_zone', time_range: JSON.stringify({ since: desde2, until: hoje }), limit: '500' },
+          desde2 === hoje ? {} : { time_increment: '1' }), cfg, desde2 === hoje ? 10 : 20);
+        let hs;
+        try { hs = await pedirHoras(desdeHora); }
+        catch (e) {
+          // se a Meta recusar os dois dias de uma vez, fica como era: só hoje
+          if (e.metaCode === 190 || desdeHora === hoje) throw e;
+          desdeHora = hoje; hs = await pedirHoras(hoje);
+        }
         hs.forEach(d => {
           const h = parseInt(String(d.hourly_stats_aggregated_by_advertiser_time_zone || '').slice(0, 2), 10);
           if (!(h >= 0 && h < 24)) return;
+          const dia = /^\d{4}-\d{2}-\d{2}/.test(String(d.date_start || '')) ? String(d.date_start).slice(0, 10) : hoje;
+          if (dia < desdeHora || dia > hoje) return;
           _q(`INSERT INTO meta_camp_hora(dia, hora, id, conta, gasto, imp, cliques) VALUES(?,?,?,?,?,?,?)
               ON CONFLICT(dia, hora, id) DO UPDATE SET gasto=excluded.gasto, imp=excluded.imp, cliques=excluded.cliques`)
-            .run(hoje, h, String(d.campaign_id), c.conta, emReal(Number(d.spend) || 0, hoje), Number(d.impressions) || 0, Number(d.inline_link_clicks) || 0);
+            .run(dia, h, String(d.campaign_id), c.conta, emReal(Number(d.spend) || 0, dia), Number(d.impressions) || 0, Number(d.inline_link_clicks) || 0);
           r.linhasHora++;
         });
 
@@ -7489,6 +7501,33 @@ function _metaCampanhaAds(id, de, ate) {
         vendas: 0, imp, cliques: cl, ctr: imp ? cl / imp : null, hook: null, hold: null, cta: null };
     }).filter(a => a.gasto > 0);
 }
+// um dia da campanha hora a hora (01/12/2026, pedido do Thiago): pra ver em que horário ela dá ROI, como o gráfico
+// acumulado da Utmify, só que de uma campanha. Gasto da Meta (meta_camp_hora, no fuso da conta); vendas da SCALROI
+// pela mesma regra do resto da análise (o id da campanha na UTM, a de crédito primeiro). Faturamento bruto, como a análise.
+function _campanhaHoras(id, dia, dir) {
+  const agora = Date.now(), hoje = _diaBR(agora);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia > hoje) dia = hoje;
+  const gasto = Array(24).fill(0), vendas = Array(24).fill(0), fat = Array(24).fill(0);
+  let temHoras = false, gastoDia = null, mudancas = [];
+  if (_pessoas()) {
+    _q('SELECT hora, SUM(gasto) g FROM meta_camp_hora WHERE id=? AND dia=? GROUP BY hora').all(id, dia).forEach(x => {
+      const h = Number(x.hora);
+      if (h >= 0 && h < 24) { gasto[h] = Math.round((Number(x.g) || 0) * 100) / 100; temHoras = true; }
+    });
+    const d = _q('SELECT SUM(gasto) g, COUNT(*) n FROM meta_camp_dia WHERE id=? AND dia=?').get(id, dia);
+    if (d && d.n) gastoDia = Math.round((Number(d.g) || 0) * 100) / 100;
+    const ini = Date.parse(dia + 'T00:00:00-03:00'), fim = ini + 86400000 - 1;
+    _q('SELECT valor, cred_camp, camp, em FROM pedidos WHERE em BETWEEN ? AND ? AND pago=1 AND estorno=0 AND renovacao=0').all(ini, fim).forEach(p => {
+      if ((_idDaCampUtm(p.cred_camp) || _idDaCampUtm(p.camp)) !== id) return;
+      const h = new Date(p.em - 3 * 3600000).getUTCHours();
+      vendas[h]++; fat[h] += Number(p.valor) || 0;
+    });
+    mudancas = _q('SELECT campo, nome, de, para, em, fonte FROM camp_mudancas WHERE camp=? AND em BETWEEN ? AND ? ORDER BY em').all(id, ini, fim);
+  }
+  // hoje: só até a hora de agora (as horas que ainda não chegaram não viram linha caindo pra zero)
+  const ateHora = dia === hoje ? new Date(agora - 3 * 3600000).getUTCHours() : 23;
+  return { ok: true, dia, ateHora, gasto, vendas, fat: dir ? fat.map(v => Math.round(v * 100) / 100) : null, temHoras, gastoDia, mudancas };
+}
 async function _rotaCampanha(req, res, pelaMeta) {
   try {
     const id = String(req.query.id || '').replace(/\D/g, '').slice(0, 40);
@@ -7500,6 +7539,10 @@ async function _rotaCampanha(req, res, pelaMeta) {
     const dir = _ehDir(req);
     // so=anuncios: só a tabela de anúncios, pra trocar o período dela sem refazer a análise toda
     const soAds = req.query.so === 'anuncios';
+    if (req.query.so === 'horas') {
+      if (!id) return res.status(400).json({ error: 'Esta campanha veio sem o id da Meta.' });
+      return res.json(_campanhaHoras(id, String(req.query.dia || ''), dir));
+    }
     const db = readDB();
     const dias7 = []; for (let i = 6; i >= 0; i--) dias7.push(_diaBR(per.fim - i * 86400000));
     const todas = pelaMeta ? [] : (Array.isArray(db.store[KEY_METRICAS]) ? db.store[KEY_METRICAS] : [])
