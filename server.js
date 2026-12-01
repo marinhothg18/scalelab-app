@@ -3222,9 +3222,11 @@ function _custosCfg(db) {
 }
 // Devolve as parcelas separadas, nao so o total: ver que o imposto sozinho comeu
 // R$ 4 mil e diferente de ver "margem menor que o ROAS".
+// Imposto (01/12/2026, decisão do Thiago): sobre o que entra depois da taxa do gateway, como na planilha de
+// fechamento dele, no Resultado do funil e no Financeiro. Antes era sobre o faturamento bruto.
 function _margem(receita, investimento, vendas, cfg) {
-  const imposto = receita * (cfg.imposto / 100);
   const gateway = receita * (cfg.gateway / 100);
+  const imposto = (receita - gateway) * (cfg.imposto / 100);
   const produto = vendas * cfg.custoVenda;
   const iof     = investimento * (cfg.impostoAds / 100);
   const liquido = receita - imposto - gateway - produto;

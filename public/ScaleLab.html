@@ -40359,10 +40359,12 @@ function fiCalc(res, proj){
   (res.extras || []).forEach(function(f){ r.extras += f.v * parte(f); });
   // taxa do gateway: o líquido de verdade quando a venda trouxe; o % no resto
   r.gateway = (r.brutoComLiq - r.liq) + (r.bruto - r.brutoComLiq) * (Number(c.gateway) || 0) / 100;
-  r.imposto = r.bruto * (Number(c.imposto) || 0) / 100;
+  r.liquida = r.bruto - r.estornos - r.gateway;
+  // imposto (01/12/2026, decisão do Thiago): sobre o que entra depois da taxa e dos reembolsos do mês, igual à
+  // planilha de fechamento dele e ao Resultado do funil. Antes era sobre o faturamento bruto.
+  r.imposto = r.liquida * (Number(c.imposto) || 0) / 100;
   r.iof = r.trafego * (Number(c.impostoAds) || 0) / 100;
   r.custoVenda = r.n * (Number(c.custoVenda) || 0);
-  r.liquida = r.bruto - r.estornos - r.gateway;
   r.margem = r.liquida - r.imposto - r.custoVenda - r.custoProj - r.trafego - r.iof;
   r.totFixos = Object.keys(r.fixos).reduce(function(a, k){ return a + r.fixos[k]; }, 0);
   r.lucro = r.margem - r.totFixos + r.extras;
@@ -40575,7 +40577,7 @@ function fiExplica(){
     e('Receita bruta', 'real', 'Vendas aprovadas no período, pelo dia da aprovação, vindas do webhook da Payt, Kiwify e Hubla. Compras de teste (plano com "TESTE" no nome) ficam de fora. O projeto é o do funil por onde a pessoa passou; sem funil, o da campanha ou do produto.')+
     e('Reembolsos e chargebacks', 'real', 'Vendas devolvidas no período. Entram no dia em que voltaram, não no dia da venda.')+
     e('Taxa do gateway', 'calc', 'Quando a venda trouxe o valor líquido, vale o líquido de verdade. Nas outras, o % de Configurações.')+
-    e('Impostos sobre a venda', 'calc', '% sobre a receita bruta, de Configurações.')+
+    e('Impostos sobre a venda', 'calc', '% de Configurações sobre a receita líquida: o faturamento menos a taxa do gateway e os reembolsos do mês. É a mesma conta do Resultado do funil.')+
     e('Custo por venda do projeto', 'calc', 'O que sai a cada venda de um projeto só, como o curso de IA entregue junto. É o valor cadastrado em Configurações × as vendas do projeto no período (ou só as dos produtos escolhidos). Renovação de assinatura não conta.')+
     e('Tráfego', 'real', 'O gasto das campanhas de cada projeto no dia em que rodaram (Utmify). Na fase 2 dá pra conferir com o que os cartões da Lootrush e da Conta Simples cobraram de verdade.')+
     e('Margem de contribuição', '', 'Receita líquida − impostos − custos por venda − tráfego: quanto cada projeto deixa pra pagar a estrutura. Negativa, o projeto queima dinheiro antes mesmo da equipe.')+
@@ -41277,7 +41279,7 @@ function fiTelaCfg(){
   return fiCab('Configurações', 'Custos que a DRE desconta, divisão entre projetos e avisos.', '', true)+
     '<div class="v2-2col"><div class="v2-col"><div class="v2-cx"><h3>Custos sobre a venda</h3><div class="s">Os mesmos da margem nas telas de Funil e Tráfego: mudar aqui muda lá.</div>'+
       rng('gateway', 'Taxa do gateway', 15, 'Quando a venda trouxer o valor líquido, vale o líquido de verdade.')+
-      rng('imposto', 'Imposto sobre a venda', 25, 'Simples, presumido… o % sobre o faturamento.')+
+      rng('imposto', 'Imposto sobre a venda', 25, 'Simples, presumido… o % sobre o que entra depois da taxa do gateway e dos reembolsos.')+
       rng('impostoAds', 'Impostos do anúncio', 20, 'Se a fatura da Meta vem com imposto ou IOF por cima do gasto.')+
       '<div class="fi-campo"><label>Custo por venda (R$)</label><input id="fi-cfg-cv" inputmode="decimal" value="'+String(Number(c.custoVenda) || 0).replace('.', ',')+'" oninput="fiCustos.custoVenda=fiNum(this.value);fiPrevia()"><div class="s" style="color:var(--text2);font-size:12px;margin-top:3px">Suporte, plataforma, comissão fixa por venda entregue.</div></div>'+
       '<div class="fi-rod" style="justify-content:flex-start"><button class="fi-bt p" onclick="fiSalvarCustos(this)">Salvar custos</button></div></div>'+
