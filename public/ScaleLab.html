@@ -3640,7 +3640,14 @@ a.cp-pdf{text-decoration:none;display:inline-flex;align-items:center}
 .cp-dias button:hover{border-color:var(--accent);color:var(--text)}
 .cp-dias button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .cp-hres{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12.5px;color:var(--text2);margin:6px 0 8px} .cp-hres b{color:var(--text);font-variant-numeric:tabular-nums}
-.cp-graf .cp-alvo{cursor:pointer} .cp-graf .cp-alvo:hover{fill:currentColor;fill-opacity:.05}
+.cp-graf{position:relative} .cp-graf svg[data-tip]{touch-action:pan-y} .cp-graf .cp-svg-click{cursor:pointer}
+.cp-hov{pointer-events:none} .cp-hov line{stroke:currentColor;stroke-opacity:.4;stroke-dasharray:3 3} .cp-hov circle{stroke:var(--bg3);stroke-width:2.5}
+.cp-tip{position:absolute;z-index:5;pointer-events:none;min-width:210px;max-width:290px;padding:10px 12px;border-radius:10px;background:var(--bg3);border:1px solid var(--border);box-shadow:0 12px 30px rgba(0,0,0,.35);font-size:12.5px;line-height:1.35;color:var(--text)}
+.cp-tip[hidden]{display:none}
+.cp-tip-t{display:flex;align-items:baseline;gap:8px;margin-bottom:7px} .cp-tip-t b{font-size:14px} .cp-tip-t span{font-size:11px;color:var(--text2)}
+.cp-tip-l{display:grid;grid-template-columns:10px 1fr auto;align-items:center;gap:8px;padding:2px 0} .cp-tip-l i{width:10px;height:10px;border-radius:3px} .cp-tip-l span{color:var(--text2)} .cp-tip-l b{font-variant-numeric:tabular-nums}
+.cp-tip-r{margin-top:6px;font-weight:650;font-variant-numeric:tabular-nums}
+.cp-tip-d{margin-top:7px;padding-top:7px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text2)} .cp-tip-d b{color:var(--text)}
 .cp-tr-click{cursor:pointer} .cp-tr-click:hover td{background:var(--bg3)}
 .cp-tab-horas .cp-tr-nada td{color:var(--text2);opacity:.6}
 @media (max-width:760px){ .cp-tab .f2{width:200px;min-width:200px;max-width:200px} .cp-dica{display:none} .cp-mets{grid-template-columns:1fr} .cp-vb{grid-template-columns:100px 1fr} .cp-vb b{grid-column:1/-1;text-align:left} .cp-mini{grid-template-columns:repeat(2,1fr)} }
@@ -48483,6 +48490,7 @@ function cpAbrir(i){
 }
 function cpPintarAnalise(){
   var ov = document.getElementById('cp-analise'), d = cpAnalise; if(!ov || !d) return;
+  cpTip = {};
   var m = d.campanha, t = d.tmx, st = cpStatus(m.status), campCtrl = String(m.id || '');
   var pelaMeta = m.fonte === 'meta', fonteGasto = pelaMeta ? 'Meta' : 'Utmify';
   if(campCtrl && cpPodeMudar() && !cpCtrl[campCtrl]) cpCtrlBuscar(campCtrl);
@@ -48578,6 +48586,56 @@ function cpPintarAnalise(){
   var cA = cpDados[cpAnaliseIdx]; if(cA) cpVivoLigar(cA.campanhaId, cA.nome);
 }
 function cpSerie(d){ return d.porDia.map(function(x){ var f = x.fatTmx != null ? x.fatTmx : null; var l = f != null ? f - x.gasto : null; return { dia:x.dia, g:x.gasto||0, f:f, l:l, v:x.vendasTmx||0 }; }); }
+// ── Caixinha dos gráficos da campanha (01/12/2026, pedido do Thiago: "melhora o nosso", igual à da Utmify) ──
+// Uma linha vertical na posição do mouse, os pontos daquele momento em destaque e uma caixinha com cada linha do
+// gráfico na cor dela. O mouse não precisa acertar o ponto: vale o momento mais perto dele.
+var cpTip = {}, cpTipN = 0;
+function cpTipGuardar(pref, W, xs, series, itens, y1, y2){
+  var id = pref + (++cpTipN);
+  itens.forEach(function(it){ it.vals.forEach(function(v, j){ v.rot = series[j].rot; v.cor = series[j].cor; v.sinal = !!series[j].sinal; }); });
+  return (cpTip[id] = { id: id, W: W, xs: xs, series: series, itens: itens, y1: y1, y2: y2, i: -1 });
+}
+function cpTipAttrs(t){ return ' data-tip="'+t.id+'" onpointermove="cpTipMover(event,this)" onpointerdown="cpTipMover(event,this)" onpointerleave="if(event.pointerType!==\'touch\')cpTipSair(this)"'; }
+function cpTipCamada(t){
+  return '<g class="cp-hov" visibility="hidden"><line x1="0" x2="0" y1="'+t.y1+'" y2="'+t.y2+'"/>'+t.series.map(function(se){ return '<circle r="5" cx="0" cy="0" fill="'+se.cor+'"/>'; }).join('')+'</g>';
+}
+function cpTipIdx(ev, svg, t){
+  var rc = svg.getBoundingClientRect(), vx = (ev.clientX - rc.left) * t.W / rc.width, i = 0;
+  t.xs.forEach(function(x, j){ if(Math.abs(x - vx) < Math.abs(t.xs[i] - vx)) i = j; });
+  return i;
+}
+function cpTipMover(ev, svg){
+  var t = cpTip[svg.getAttribute('data-tip')]; if(!t || !t.xs.length) return;
+  var i = cpTipIdx(ev, svg, t), it = t.itens[i], g = svg.querySelector('.cp-hov'), x = t.xs[i];
+  g.setAttribute('visibility', 'visible');
+  var ln = g.querySelector('line'); ln.setAttribute('x1', x); ln.setAttribute('x2', x);
+  g.querySelectorAll('circle').forEach(function(c, j){ var v = it.vals[j];
+    if(!v || v.v == null){ c.setAttribute('visibility', 'hidden'); return; }
+    c.setAttribute('visibility', 'visible'); c.setAttribute('cx', x); c.setAttribute('cy', v.y);
+    if(v.sinal) c.setAttribute('fill', v.v < 0 ? '#ef4444' : t.series[j].cor); });
+  var box = svg.parentNode, tip = box.querySelector('.cp-tip'); if(!tip) return;
+  if(t.i !== i){
+    tip.innerHTML = '<div class="cp-tip-t"><b>'+it.tit+'</b>'+(it.sub ? '<span>'+it.sub+'</span>' : '')+'</div>'+
+      it.vals.map(function(v){ return '<div class="cp-tip-l"><i style="background:'+v.cor+'"></i><span>'+v.rot+'</span><b'+(v.sinal && v.v != null ? ' class="'+(v.v >= 0 ? 'pos' : 'neg')+'"' : '')+'>'+(v.v == null ? '—' : fmtAds(v.v))+'</b></div>'; }).join('')+(it.rodape || '');
+    t.i = i;
+  }
+  tip.hidden = false;
+  var rc = svg.getBoundingClientRect(), rb = box.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  var px = rc.left - rb.left + x * rc.width / t.W, left = px + 16;
+  if(left + w > rb.width - 4) left = px - 16 - w;
+  left = Math.max(4, left);
+  var top = Math.max(4, Math.min(rb.height - h - 4, ev.clientY - rb.top - h/2));
+  tip.style.left = left+'px'; tip.style.top = top+'px';
+}
+function cpTipSair(svg){
+  var g = svg.querySelector('.cp-hov'); if(g) g.setAttribute('visibility', 'hidden');
+  var tip = svg.parentNode.querySelector('.cp-tip'); if(tip) tip.hidden = true;
+  var t = cpTip[svg.getAttribute('data-tip')]; if(t) t.i = -1;
+}
+function cpTipClique(ev, svg){
+  var t = cpTip[svg.getAttribute('data-tip')]; if(!t || !t.dias) return;
+  cpHoraAbrir(t.dias[cpTipIdx(ev, svg, t)]);
+}
 function cpGraficoDias(d){
   var ds = cpSerie(d), W = 900, H = 220, L = 70, R = 10, T = 14, B = 26, vals = [];
   ds.forEach(function(x){ vals.push(x.g); if(x.f != null) vals.push(x.f); if(x.l != null) vals.push(x.l); });
@@ -48586,16 +48644,21 @@ function cpGraficoDias(d){
   var dd = function(s){ return s.slice(8)+'/'+s.slice(5,7); };
   var linha = function(k, cor){ var pts = ds.map(function(x, i){ return x[k] == null ? null : X(i)+','+Y(x[k]); }).filter(Boolean);
     return '<polyline fill="none" stroke="'+cor+'" stroke-width="2.4" stroke-linejoin="round" points="'+pts.join(' ')+'"/>'+ds.map(function(x, i){ return x[k] == null ? '' :
-      '<circle cx="'+X(i)+'" cy="'+Y(x[k])+'" r="3.4" fill="'+cor+'"><title>'+dd(x.dia)+' · gasto '+fmtAds(x.g)+(x.f != null ? ' · faturamento '+fmtAds(x.f) : '')+(x.l != null ? ' · lucro '+fmtAds(x.l) : '')+'</title></circle>'; }).join(''); };
+      '<circle cx="'+X(i)+'" cy="'+Y(x[k])+'" r="3.4" fill="'+cor+'"/>'; }).join(''); };
   var grade = [mx, (mx+mn)/2, mn].map(function(v){ return '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="currentColor" stroke-opacity=".12"/><text x="'+(L-6)+'" y="'+(Y(v)+4)+'" text-anchor="end" font-size="10" fill="currentColor" fill-opacity=".6">'+fmtAds(v).replace(/,\d\d$/,'')+'</text>'; }).join('');
   var zero = mn < 0 ? '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(0)+'" y2="'+Y(0)+'" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="3 3"/>' : '';
   var eixo = ds.map(function(x, i){ return '<text x="'+X(i)+'" y="'+(H-6)+'" text-anchor="middle" font-size="10" fill="currentColor" fill-opacity=".6">'+dd(x.dia)+'</text>'; }).join('');
   var semFat = !ds.some(function(x){ return x.f != null; });
-  // cada dia é clicável: abre o dia hora a hora
-  var passo = (W-L-R)/(ds.length-1), alvos = ds.map(function(x, i){
-    return '<rect class="cp-alvo" x="'+(X(i)-passo/2)+'" y="0" width="'+passo+'" height="'+H+'" fill="transparent" onclick="cpHoraAbrir(\''+x.dia+'\')"><title>'+dd(x.dia)+' · gasto '+fmtAds(x.g)+(x.f != null ? ' · faturamento '+fmtAds(x.f) : '')+(x.l != null ? ' · lucro '+fmtAds(x.l) : '')+' · clique pra ver hora a hora</title></rect>'; }).join('');
+  // passar o mouse abre a caixinha do dia; clicar abre o dia hora a hora
+  var sem = ['dom','seg','ter','qua','qui','sex','sáb'];
+  var series = [{ rot: 'Investimento', cor: '#f59e0b', k: 'g' }].concat(semFat ? [] : [{ rot: 'Faturamento', cor: '#0EA5E9', k: 'f' }, { rot: 'Lucro', cor: '#22c55e', k: 'l', sinal: true }]);
+  var tip = cpTipGuardar('d', W, ds.map(function(x, i){ return X(i); }), series, ds.map(function(x){
+    return { tit: sem[new Date(x.dia+'T12:00:00Z').getUTCDay()]+' '+dd(x.dia), vals: series.map(function(se){ return { v: x[se.k], y: x[se.k] == null ? null : Y(x[se.k]) }; }),
+      rodape: '<div class="cp-tip-r">'+(x.f != null ? 'ROAS '+(x.g ? (x.f/x.g).toFixed(2).replace('.',',')+'x' : '—')+' · ' : '')+x.v+' venda'+(x.v === 1 ? '' : 's')+'</div><div class="cp-tip-d">Clique pra ver hora a hora</div>' }; }), T, H-B);
+  tip.dias = ds.map(function(x){ return x.dia; });
   return '<div class="cp-graf"><div class="cp-leg"><span><i style="background:#f59e0b"></i>Investimento</span>'+(semFat ? '' : '<span><i style="background:#0EA5E9"></i>Faturamento</span><span><i style="background:#22c55e"></i>Lucro</span>')+'</div>'+
-    '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Investimento, faturamento e lucro por dia">'+grade+zero+eixo+linha('g','#f59e0b')+(semFat ? '' : linha('f','#0EA5E9')+linha('l','#22c55e'))+alvos+'</svg></div>';
+    '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Investimento, faturamento e lucro por dia; clique num dia pra ver hora a hora" class="cp-svg-click"'+cpTipAttrs(tip)+' onclick="cpTipClique(event,this)">'+
+    '<rect x="0" y="0" width="'+W+'" height="'+H+'" fill="transparent"/>'+grade+zero+eixo+linha('g','#f59e0b')+(semFat ? '' : linha('f','#0EA5E9')+linha('l','#22c55e'))+cpTipCamada(tip)+'</svg><div class="cp-tip" hidden></div></div>';
 }
 function cpTabelaDias(d){
   return '<div class="cp-rolo" style="max-height:none"><table class="cp-tab cp-tab-ads"><thead><tr><th>Dia</th><th>Gasto</th><th>Vendas SCALROI</th><th>Faturamento</th><th>Lucro</th></tr></thead><tbody>'+
@@ -48668,14 +48731,17 @@ function cpGraficoHorasAcum(r, s, temFat, temG){
     var rot = m.campo === 'orc' ? 'orçamento' : m.campo === 'bid' ? 'bid' : m.campo === 'lance' ? 'lance' : 'status';
     var txt = m.campo === 'orc' || m.campo === 'bid' || m.campo === 'lance' ? (m.de !== '' && m.de != null ? fmtAds(Number(m.de))+' → ' : '')+fmtAds(Number(m.para)) : cpStatus(m.para)[0];
     return '<line x1="'+xh+'" x2="'+xh+'" y1="4" y2="'+(H-B)+'" stroke="#ef4444" stroke-dasharray="3 3"/><text x="'+(xh+3)+'" y="11" font-size="9.5" font-weight="700" fill="#ef4444">'+rot+' '+hm+'<title>'+rot+' '+txt+' às '+hm+'</title></text>'; }).join('');
-  // alvo de cada hora: passar o mouse mostra o somado até ali e o que foi só naquela hora
-  var passo = (W-L-R)/23, alvos = s.map(function(x){
-    var t = x.h+'h às '+x.h+'h59 · nesta hora: '+(temG ? 'gasto '+fmtAds(x.g)+', ' : '')+x.v+' venda'+(x.v === 1 ? '' : 's')+(temFat ? ', '+fmtAds(x.f) : '')+
-      (temFat && temG ? ', lucro '+fmtAds(x.l) : '')+' · até aqui: '+(temG ? 'investido '+fmtAds(x.G) : '')+(temFat ? (temG ? ', ' : '')+'faturado '+fmtAds(x.F) : '')+(temFat && temG ? ', lucro '+fmtAds(x.L)+(x.G ? ', ROAS '+(x.F/x.G).toFixed(2).replace('.',',')+'x' : '') : '');
-    return '<rect x="'+(X(x.h)-passo/2)+'" y="0" width="'+passo+'" height="'+(H-B)+'" fill="transparent"><title>'+t+'</title></rect>'; }).join('');
+  // passar o mouse (ou tocar) abre a caixinha da hora: o somado até ali, como na Utmify, e embaixo o que foi só naquela hora
+  var series = (temG ? [{ rot: 'Investimento', cor: '#f59e0b', k: 'G' }] : []).concat(temFat ? [{ rot: 'Faturamento', cor: '#0EA5E9', k: 'F' }] : [], temFat && temG ? [{ rot: 'Lucro', cor: '#22c55e', k: 'L', sinal: true }] : []);
+  var sl = function(v){ return '<span class="'+(v >= 0 ? 'pos' : 'neg')+'">'+(v >= 0 ? '+' : '')+fmtAds(v)+'</span>'; };
+  var tip = cpTipGuardar('h', W, s.map(function(x){ return X(x.h); }), series, s.map(function(x){
+    var soNela = (temG ? 'gasto '+fmtAds(x.g)+' · ' : '')+x.v+' venda'+(x.v === 1 ? '' : 's')+(temFat && x.v ? ' · '+fmtAds(x.f) : '')+(temFat && temG && (x.g || x.v) ? ' · lucro '+sl(x.l) : '');
+    return { tit: x.h+'h', sub: 'somado até '+x.h+'h59', vals: series.map(function(se){ return { v: x[se.k], y: Y(x[se.k]) }; }),
+      rodape: '<div class="cp-tip-r">'+(temFat && temG ? 'ROAS '+(x.G ? (x.F/x.G).toFixed(2).replace('.',',')+'x' : '—')+' · ' : '')+x.V+' venda'+(x.V === 1 ? '' : 's')+'</div>'+
+        '<div class="cp-tip-d"><b>Só das '+x.h+'h às '+x.h+'h59:</b> '+soNela+'</div>' }; }), T, H-B);
   var leg = (temG ? '<span><i style="background:#f59e0b"></i>Investimento</span>' : '')+(temFat ? '<span><i style="background:#0EA5E9"></i>Faturamento</span>' : '')+(temFat && temG ? '<span><i style="background:#22c55e"></i>Lucro</span>' : '');
-  return '<div class="cp-graf"><div class="cp-leg">'+leg+'</div><svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Investimento, faturamento e lucro somados hora a hora">'+
-    grade+zero+eixo+mud+(temG ? linha('G','#f59e0b') : '')+(temFat ? linha('F','#0EA5E9') : '')+(temFat && temG ? linha('L','#22c55e', true) : '')+alvos+'</svg></div>';
+  return '<div class="cp-graf"><div class="cp-leg">'+leg+'</div><svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Investimento, faturamento e lucro somados hora a hora"'+cpTipAttrs(tip)+'>'+
+    '<rect x="0" y="0" width="'+W+'" height="'+H+'" fill="transparent"/>'+grade+zero+eixo+mud+(temG ? linha('G','#f59e0b') : '')+(temFat ? linha('F','#0EA5E9') : '')+(temFat && temG ? linha('L','#22c55e', true) : '')+cpTipCamada(tip)+'</svg><div class="cp-tip" hidden></div></div>';
 }
 function cpTabelaHoras(s, temFat, temG){
   var roas = function(f, g){ return g && f != null ? (f/g).toFixed(2).replace('.',',')+'x' : '—'; };
