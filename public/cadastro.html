@@ -98,8 +98,8 @@ select.login-input { appearance: auto; }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   var LOGO = '<div class="login-logo"><img src="/marca/scalroi-icone.png" alt="" style="width:48px;height:48px;border-radius:12px"><div class="login-logo-text">SCAL<span>ROI</span></div></div>';
   function passos(){ return '<div class="cad-passos" aria-label="Passo '+passo+' de 3">'+[1,2,3].map(function(i){ return '<i class="'+(i <= passo ? 'on' : '')+'"></i>'; }).join('')+'</div>'; }
-  var planoNome = '', planoGratis = false;
-  function nomePlano(p){ if(!p || p === 'teste') return 'Período de teste'; return 'Plano ' + (planoNome || p) + (planoGratis ? ' · grátis por 30 dias' : ''); }
+  var planoNome = '', planoGratis = false, testeDias = 0;
+  function nomePlano(p){ if(!p || p === 'teste') return 'Período de teste'; if(testeDias) return 'Teste grátis de ' + testeDias + ' dias · plano ' + (planoNome || p); return 'Plano ' + (planoNome || p) + (planoGratis ? ' · grátis por 30 dias' : ''); }
 
   function semConvite(msg){
     el.innerHTML = LOGO + '<div class="login-title">Link de cadastro</div><div class="login-sub">'+esc(msg)+'</div>' +
@@ -113,7 +113,7 @@ select.login-input { appearance: auto; }
       h += '<div class="cad-ok">✓ Convite da SCALROI · '+esc(nomePlano(plano))+'</div>' +
         '<div class="login-title">Crie seu acesso</div><div class="login-sub">É com esse e-mail e senha que você entra no sistema.</div>' +
         '<label class="login-label" for="c-nome">Seu nome</label><input class="login-input" id="c-nome" autocomplete="name" value="'+esc(D.nome)+'">' +
-        '<label class="login-label" for="c-email">E-mail</label><input class="login-input" id="c-email" type="email" autocomplete="email" value="'+esc(D.email)+'"><div class="cad-dica">O mesmo da compra. Pode trocar.</div>' +
+        '<label class="login-label" for="c-email">E-mail</label><input class="login-input" id="c-email" type="email" autocomplete="email" value="'+esc(D.email)+'"><div class="cad-dica">O mesmo '+(testeDias ? 'do pedido' : 'da compra')+'. Pode trocar.</div>' +
         '<label class="login-label" for="c-zap">WhatsApp</label><input class="login-input" id="c-zap" type="tel" autocomplete="tel" placeholder="(11) 9 0000-0000" value="'+esc(D.whatsapp)+'"><div class="cad-dica">Para os avisos de venda e os relatórios.</div>' +
         '<label class="login-label" for="c-senha">Senha</label><input class="login-input" id="c-senha" type="password" autocomplete="new-password" placeholder="mínimo 8 caracteres" value="'+esc(D.senha)+'">' +
         '<button class="login-btn" type="button" id="c-ir">Continuar →</button>';
@@ -226,7 +226,7 @@ select.login-input { appearance: auto; }
     .then(function(r){ return r.json().then(function(j){ return { ok: r.ok, j: j || {} }; }); })
     .then(function(x){
       if(!x.ok){ return semConvite(x.j.error || 'Esse link de cadastro não vale mais.'); }
-      NICHOS = Array.isArray(x.j.nichos) ? x.j.nichos : []; plano = x.j.plano || ''; planoNome = x.j.plano_nome || ''; planoGratis = !!x.j.gratis; D.email = x.j.email || '';
+      NICHOS = Array.isArray(x.j.nichos) ? x.j.nichos : []; plano = x.j.plano || ''; planoNome = x.j.plano_nome || ''; planoGratis = !!x.j.gratis; testeDias = Number(x.j.testeDias) || 0; D.email = x.j.email || '';
       pintar();
     })
     .catch(function(){ semConvite('Sem conexão com o servidor. Confira a internet e abra o link de novo.'); });

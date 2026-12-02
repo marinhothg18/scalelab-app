@@ -113,6 +113,12 @@ Regras:
   `plataforma.sqlite`). `POST /api/cadastro` cria a empresa e manda o motor fazer `_cadastroInicial`: conta
   Diretoria com WhatsApp, `cfg.projeto` = nome da empresa, nichos em `sl_nichos` e projetos em `sl_ofertas_v2`,
   e já devolve a sessão. Meta, checkout e pixel ficam pra aba Integrações de cada projeto. `test/cadastro.test.js`.
+- **Teste grátis de 7 dias** (02/12/2026): a página de planos manda o formulário pra `POST /api/teste-gratis` (sem cartão),
+  que só cria uma linha `pedido` em `assinaturas`. A Diretoria libera em Central › Pedidos (`/api/plataforma/assinaturas/:id/
+  liberar-teste`, `recusar-teste`, `mais-dias`) e aí nasce o convite. Os 7 dias (`coberto_ate`) contam da criação da conta;
+  `_testesRodar` avisa faltando 2 dias e fecha o app no fim (403 `TESTE_FIM`; pixel, vendas e links seguem). O prazo mora na
+  linha da assinatura, **nunca no plano**: empresa sem essa linha (SCALROI Review, as de teste) não vence. Pagamento com o
+  e-mail de uma conta que já existe liga nela (`_pagoNaContaQueJaExiste`), sem convite novo. `test/teste-gratis.test.js`.
 - **Central TMX Admin** (`/admin`, `public/admin.html`): sistema à parte, só pra Diretoria da TMX, com o mesmo
   login do TMX. Primeira parte: Clientes (registro da plataforma) e Convites (gerar, copiar, mandar no WhatsApp,
   cancelar), Suporte (chamados), bloquear/desbloquear e entrar como suporte.

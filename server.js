@@ -320,7 +320,8 @@ function _plataforma() {
   `);
   try { db.exec('ALTER TABLE assinaturas ADD COLUMN acesso_enviado INTEGER'); } catch (e) {}   // já existe
   // atrasada_em: quando o pagamento falhou; coberto_ate: até quando o que já foi pago (ou o teste) vale
-  for (const col of ['atrasada_em INTEGER', 'coberto_ate INTEGER']) {
+  // obs: o que a pessoa respondeu no formulário do teste grátis; teste_avisado: já recebeu o "faltam 2 dias"
+  for (const col of ['atrasada_em INTEGER', 'coberto_ate INTEGER', 'obs TEXT', 'teste_avisado INTEGER']) {
     try { db.exec('ALTER TABLE assinaturas ADD COLUMN ' + col); } catch (e) {}
   }
   for (const col of ['bloqueio_motivo TEXT', 'bloqueado_em INTEGER', 'bloqueado_por TEXT']) {
@@ -547,11 +548,15 @@ const _RE_SESSAO_EMP = /^ses_([a-z][a-z0-9]{5,15})\./;
 // param com "conta suspensa"; pixel, webhook de vendas, quiz e links (endereço /e/<código>, sem
 // sessão) continuam gravando, pra nada se perder. A sessão de suporte da TMX (ses_<código>.sup…)
 // continua entrando, pra dar pra ajudar a empresa bloqueada.
+const MOTIVO_FIM_TESTE = 'Teste grátis terminou';
 function _respBloqueada(res, emp) {
   if (res.headersSent) return;
   res.statusCode = 403;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('X-TMX-Bloqueada', '1');
+  if (emp && emp.motivo === MOTIVO_FIM_TESTE) {
+    return res.end(JSON.stringify({ error: 'O teste grátis da sua empresa terminou. Está tudo guardado: escolha um plano e o acesso volta.', codigo: 'TESTE_FIM' }));
+  }
   res.end(JSON.stringify({ error: 'A conta da sua empresa está suspensa. Fale com a SCALROI pra liberar.', codigo: 'EMPRESA_BLOQUEADA' }));
 }
 const _ROTAS_POR_EMAIL = new Set(['/api/auth/login', '/api/auth/forgot', '/api/auth/reset']);
@@ -748,7 +753,7 @@ if (!SOU_TMX) {
   // No motor de uma empresa: o Meu Protocolo não faz parte do produto, e o que é da
   // plataforma (cadastro, cobrança, painel SaaS, criar empresas) fica só na TMX.
   // O MCP e a API v1 existem em cada empresa, com os tokens e os dados dela (07/11/2026).
-  app.use(['/api/saas', '/api/billing', '/api/plataforma', '/api/cadastro', '/cadastro', '/admin', '/api/planos-tmx', '/api/assinar', '/planos', '/assinar', '/painel-saas', '/signup', '/api/store/sl_protocolo'],
+  app.use(['/api/saas', '/api/billing', '/api/plataforma', '/api/cadastro', '/cadastro', '/admin', '/api/planos-tmx', '/api/assinar', '/api/teste-gratis', '/planos', '/assinar', '/painel-saas', '/signup', '/api/store/sl_protocolo'],
     (req, res) => res.status(404).json({ error: 'Não disponível.' }));
 }
 // Sessões de suporte abertas neste motor: hash do token -> { modo, expira }. Fica na memória
@@ -11088,7 +11093,7 @@ app.get('/api/cadastro/convite', cadastroLimiter, (req, res) => {
   const c = _conviteValido(req.query.c);
   if (!c) return res.status(404).json({ error: 'Esse link de cadastro não vale mais. Peça um novo pra quem te mandou.' });
   const pl = _planoDe(c.plano || 'teste');
-  res.json({ ok: true, email: c.email || '', plano: c.plano || 'teste', plano_nome: pl.nome, gratis: !!pl.gratis, nichos: NICHOS_CADASTRO });
+  res.json({ ok: true, email: c.email || '', plano: c.plano || 'teste', plano_nome: pl.nome, gratis: !!pl.gratis, testeDias: _conviteDeTeste(c.hash) ? DIAS_TESTE_PLANO : 0, nichos: NICHOS_CADASTRO });
 });
 
 app.post('/api/cadastro', cadastroLimiter, async (req, res) => {
@@ -11297,7 +11302,7 @@ app.get('/api/meu-plano', authDiretoria, async (req, res) => {
     res.json({
       interno: SOU_TMX,
       plano: { id: plano.id, nome: plano.nome, desc: plano.desc || plano.faixa || '', mensal: plano.mensal == null ? null : plano.mensal, gratis: !!plano.gratis, faixa: plano.faixa || '' },
-      status: reg.status, desde: reg.criada || null,
+      status: reg.status, desde: reg.criada || null, testeAte: reg.testeAte || null,
       uso: _ROTULOS_USO.map(([id, rotulo, tipo]) => ({ id, rotulo, tipo: tipo || '', usado: uso[id], limite: plano.limites[id] == null ? null : plano.limites[id] })),
       planos: PLANOS_TMX.filter(p => p.venda).map(p => ({ id: p.id, nome: p.nome, mensal: p.mensal, gratis: !!p.gratis, faixa: p.faixa, itens: p.itens })),
       cobranca: reg.cobranca || { ligada: false }
@@ -11398,6 +11403,12 @@ async function _liberarAssinatura(ref, motivo, extra = {}) {
   const a = _assinatura(ref);
   const p = _planoDe(a.plano);
   _anotarPago(ref, a.ciclo, !!extra.emTeste);
+  if (_pagoNaContaQueJaExiste(ref, p, motivo)) return true;
+  // pagou antes de usar o link do teste: o link do teste sai do ar e fica só o da compra
+  if (a.email) for (const t of _platPrep("SELECT * FROM assinaturas WHERE email=? AND empresa IS NULL AND status IN ('pedido','teste')").all(a.email)) {
+    if (t.convite_hash) _platPrep('UPDATE convites SET cancelado=? WHERE hash=? AND usado_em IS NULL').run(agora, t.convite_hash);
+    _platPrep("UPDATE assinaturas SET status='assinou', convite_codigo=NULL, atualizado=? WHERE ref=?").run(agora, t.ref);
+  }
   const codigo = 'cv_' + crypto.randomBytes(24).toString('base64url');
   const hash = _hashConvite(codigo);
   _platPrep('INSERT INTO convites(hash, email, plano, obs, criado, criado_por, expira) VALUES(?,?,?,?,?,?,?)')
@@ -11422,6 +11433,7 @@ async function _liberarAssinatura(ref, motivo, extra = {}) {
 // Suspensa, a empresa continua recebendo pixel, vendas e links (a portaria só recusa a equipe).
 const COBRANCA_ESPERA_MS = Number(process.env.COBRANCA_ESPERA_MS_TESTE) || 3 * 86400000;
 const BLOQUEIO_COBRANCA = 'Cobrança automática';
+const BLOQUEIO_TESTE = 'Fim do teste grátis';
 const _USUARIO_COBRANCA = { id: 'sistema', nome: 'Cobrança', cargo: 'sistema' };
 function _anotarPago(ref, ciclo, emTeste) {
   const dias = emTeste ? DIAS_TESTE_PLANO : (ciclo === 'anual' ? 365 : 30);
@@ -11464,7 +11476,7 @@ function _voltarAoAr(a) {
   if (!a || !a.empresa) return;
   const e = _empresas.get(a.empresa);
   if (!e || e.status !== 'bloqueada') return;
-  const r = _platPrep("UPDATE empresas SET status='ativa', bloqueio_motivo=NULL, bloqueado_em=NULL, bloqueado_por=NULL WHERE id=? AND bloqueado_por=?").run(e.id, BLOQUEIO_COBRANCA);
+  const r = _platPrep("UPDATE empresas SET status='ativa', bloqueio_motivo=NULL, bloqueado_em=NULL, bloqueado_por=NULL WHERE id=? AND bloqueado_por IN (?,?)").run(e.id, BLOQUEIO_COBRANCA, BLOQUEIO_TESTE);
   if (!r.changes) return;
   e.status = 'ativa'; e.motivo = '';
   const db = readDB(); audit(db, 'empresa_desbloqueada', { empresa: e.id, nome: e.nome }, { automatico: true }, _USUARIO_COBRANCA); writeDB(db);
@@ -11527,8 +11539,14 @@ async function _conferirPagamento(a) {
 // Cadastro feito com um convite de compra: a empresa nova fica ligada ao pedido (e o código sai daqui)
 function _assinaturaNaEmpresa(conviteHash, empresaId) {
   try {
+    const teste = _conviteDeTeste(conviteHash);
     const r = _platPrep('UPDATE assinaturas SET empresa=?, convite_codigo=NULL, atualizado=? WHERE convite_hash=?').run(empresaId, Date.now(), conviteHash);
-    if (r.changes) _platPrep("UPDATE empresas SET origem='compra' WHERE id=?").run(empresaId);
+    if (teste) {   // teste grátis: os 7 dias contam daqui, do dia em que a conta nasceu
+      _platPrep('UPDATE assinaturas SET coberto_ate=? WHERE ref=?').run(Date.now() + TESTE_MS, teste.ref);
+      _platPrep("UPDATE empresas SET origem='teste-gratis' WHERE id=?").run(empresaId);
+      _painelCache = null;
+      _avisarDiretoriaTmx('🆓 Teste grátis começou', (teste.nome || teste.email || 'Uma pessoa') + ' criou a conta. O teste vai até ' + _dataTeste(Date.now() + TESTE_MS) + '.');
+    } else if (r.changes) _platPrep("UPDATE empresas SET origem='compra' WHERE id=?").run(empresaId);
   } catch (e) { console.error('[COBRANÇA] ligar empresa:', e.message); }
 }
 
@@ -11554,11 +11572,174 @@ app.get('/api/planos-tmx', (req, res) => {
   res.json({
     cobranca: payt ? Object.keys(v.links).length > 0 : !!PAGARME_API_KEY,
     gateway: v.gateway,
+    teste: { dias: DIAS_TESTE_PLANO },
     planos: PLANOS_TMX.filter(p => p.venda).map(p => ({ id: p.id, nome: p.nome, mensal: p.mensal, anual: p.gratis ? 0 : p.mensal * 10,
       gratis: !!p.gratis, faixa: p.faixa, itens: p.itens, destaque: !!p.destaque, testeDias: p.gratis ? 0 : DIAS_TESTE_PLANO,
       checkout: payt && !p.gratis ? { mensal: v.links[p.id + ':mensal'] || null, anual: v.links[p.id + ':anual'] || null } : null }))
   });
 });
+
+// ── TESTE GRÁTIS DE 7 DIAS (decisão do Thiago, 02/12/2026) ──
+// A pessoa preenche o formulário da página de planos, sem cartão; o pedido cai na Central › Pedidos e só vira acesso
+// quando a Diretoria da TMX libera. Os 7 dias contam da criação da conta. Faltando 2 dias avisa; no fim, a equipe para
+// de entrar (pixel, vendas e links continuam). Tudo fica na linha da tabela assinaturas, nunca no plano da empresa:
+// empresa sem essa linha (as de teste internas e a SCALROI Review) não tem prazo nenhum.
+// Estados: pedido (esperando) → teste (liberado) → teste_fim | assinou; ou recusada.
+const TESTE_MS = Number(process.env.TESTE_GRATIS_MS_TESTE) || DIAS_TESTE_PLANO * 86400000;
+const TESTE_AVISO_MS = Math.min(2 * 86400000, TESTE_MS / 2);
+const DIAS_LINK_TESTE = 7;   // prazo pra usar o link de cadastro
+const INVESTIMENTO_TESTE = ['Ainda não invisto', 'Até R$ 10 mil por mês', 'De R$ 10 mil a R$ 50 mil por mês', 'De R$ 50 mil a R$ 200 mil por mês', 'Mais de R$ 200 mil por mês'];
+const _dataTeste = ms => new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+const _planoDoTeste = id => PLANOS_TMX.find(p => p.venda && p.id === id) || PLANOS_TMX.find(p => p.venda && p.destaque) || _planoDe('teste');
+function _conviteDeTeste(hash) { return hash ? (_platPrep("SELECT * FROM assinaturas WHERE convite_hash=? AND status='teste'").get(hash) || null) : null; }
+const testeGratisLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 15, standardHeaders: false, legacyHeaders: false,
+  message: { error: 'Muitas tentativas. Espere um pouco e tente de novo.' } });
+app.post('/api/teste-gratis', testeGratisLimiter, (req, res) => {
+  const b = req.body || {};
+  if (String(b.site || '').trim()) return res.json({ ok: true });   // campo escondido: só robô preenche
+  const nome = String(b.nome || '').trim().slice(0, 80);
+  const email = String(b.email || '').trim().toLowerCase().slice(0, 120);
+  let zap = String(b.whatsapp || '').replace(/\D/g, '');
+  if (zap.length >= 10 && zap.length <= 11) zap = '55' + zap;   // número do Brasil sem o 55
+  if (!nome) return res.status(400).json({ error: 'Diga o seu nome.', campo: 'nome' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Esse e-mail não parece certo.', campo: 'email' });
+  if (zap.length < 12 || zap.length > 13) return res.status(400).json({ error: 'O WhatsApp precisa ter DDD e número.', campo: 'whatsapp' });
+  if (_empresaDoEmail(email)) return res.status(409).json({ error: 'Esse e-mail já tem conta na SCALROI. Entre pela tela de login.', campo: 'email' });
+  const agora = Date.now();
+  const antes = _platPrep("SELECT status, criado FROM assinaturas WHERE email=? AND status IN ('pedido','teste','teste_fim','recusada') ORDER BY criado DESC LIMIT 1").get(email);
+  if (antes && antes.status === 'teste_fim') return res.status(409).json({ error: 'Esse e-mail já usou o teste grátis. Fale com a SCALROI pelo WhatsApp.', campo: 'email' });
+  if (antes && antes.status === 'teste') return res.status(409).json({ error: 'O seu teste já foi liberado. Procure o link no seu WhatsApp ou no seu e-mail. Se não achar, fale com a SCALROI.', campo: 'email' });
+  if (antes && (antes.status === 'pedido' || antes.criado > agora - 86400000)) return res.json({ ok: true, repetido: true });
+  const p = _planoDoTeste(String(b.plano || ''));
+  const inv = INVESTIMENTO_TESTE.includes(String(b.investimento || '')) ? String(b.investimento) : null;
+  _platPrep('INSERT INTO assinaturas(ref, plano, ciclo, nome, email, whatsapp, criado, status, atualizado, obs) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .run('tg_' + crypto.randomBytes(18).toString('base64url'), p.id, 'mensal', nome, email, zap, agora, 'pedido', agora, inv);
+  _avisarDiretoriaTmx('🆓 Pedido de teste grátis · ' + nome, 'Plano ' + p.nome + (inv ? ' · investe: ' + inv.charAt(0).toLowerCase() + inv.slice(1) : '') + '. Pra liberar: Central SCALROI › Pedidos.');
+  try { const db = readDB(); audit(db, 'teste_gratis_pedido', { email }, { plano: p.id }, { id: 'site', nome: 'Página de planos', cargo: 'público' }); writeDB(db); } catch (e) {}
+  res.json({ ok: true });
+});
+// O pedido pela Central (o id é um pedaço da ref, igual na lista)
+function _pedidoDoTeste(req, res, estados) {
+  const id = String(req.params.id || '');
+  const l = /^[A-Za-z0-9_-]{6,12}$/.test(id) ? _platPrep('SELECT * FROM assinaturas WHERE substr(ref, 4, 12)=?').all(id) : [];
+  if (l.length !== 1) { res.status(404).json({ error: 'Não achei esse pedido.' }); return null; }
+  if (!estados.includes(l[0].status)) { res.status(409).json({ error: 'Esse pedido já mudou. Atualize a página.' }); return null; }
+  return l[0];
+}
+const _ate8s = pr => Promise.race([Promise.resolve(pr).catch(() => null), new Promise(r => setTimeout(() => r(null), 8000))]);
+async function _mandarLinkDoTeste(a, link) {
+  const primeiro = String(a.nome || '').split(' ')[0];
+  const prazo = DIAS_TESTE_PLANO + ' dias';
+  const [z, e] = await Promise.all([
+    a.whatsapp ? _ate8s(sendWhatsAppMessage(a.whatsapp, 'Oi' + (primeiro ? ', ' + primeiro : '') + '! Seu teste grátis da SCALROI foi liberado. 🎉\n\n' +
+      'São ' + prazo + ' com todas as ferramentas, sem cartão. Crie a sua conta por este link (vale ' + DIAS_LINK_TESTE + ' dias e serve uma vez):\n' + link +
+      '\n\nOs ' + prazo + ' só começam a contar quando você criar a conta.')) : null,
+    a.email ? _ate8s(_enviarEmail({ to: a.email, subject: 'Seu teste grátis da SCALROI foi liberado',
+      html: '<div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;color:#0F172A"><h2 style="margin:0 0 8px">Seu teste foi liberado' + (primeiro ? ', ' + _escHtml(primeiro) : '') + '</h2>' +
+        '<p>São <b>' + prazo + '</b> com todas as ferramentas, sem cartão. Os ' + prazo + ' só começam a contar quando você criar a conta.</p>' +
+        '<p style="margin:24px 0"><a href="' + link + '" style="background:#15803D;color:#fff;padding:12px 20px;border-radius:9px;text-decoration:none;font-weight:700">Criar minha conta</a></p>' +
+        '<p style="color:#475569;font-size:13px">O link vale para um cadastro e vence em ' + DIAS_LINK_TESTE + ' dias.</p></div>',
+      text: 'Seu teste grátis da SCALROI foi liberado: ' + prazo + ' com todas as ferramentas, sem cartão. Crie a sua conta por este link (vale ' + DIAS_LINK_TESTE + ' dias): ' + link })) : null
+  ]);
+  return { whatsapp: !!(z && z.ok), email: !!(e && e.ok) };
+}
+// Libera o teste (ou, com novoLink, troca o link de quem ainda não criou a conta)
+app.post('/api/plataforma/assinaturas/:id/liberar-teste', authDiretoriaInterna, async (req, res) => {
+  const novoLink = !!(req.body && req.body.novoLink);
+  const a = _pedidoDoTeste(req, res, novoLink ? ['teste'] : ['pedido']); if (!a) return;
+  if (a.empresa) return res.status(409).json({ error: 'Essa pessoa já criou a conta.' });
+  if (_empresaDoEmail(a.email)) return res.status(409).json({ error: 'Esse e-mail já tem conta na SCALROI.' });
+  const agora = Date.now(), p = _planoDoTeste(a.plano);
+  const codigo = 'cv_' + crypto.randomBytes(24).toString('base64url'), hash = _hashConvite(codigo), expira = agora + DIAS_LINK_TESTE * 86400000;
+  // só uma liberação vale: dois cliques ao mesmo tempo não criam dois convites
+  const mudou = _platPrep('UPDATE assinaturas SET status=\'teste\', plano=?, convite_hash=?, convite_codigo=?, atualizado=? WHERE ref=? AND status=? AND empresa IS NULL AND convite_hash IS ?')
+    .run(p.id, hash, codigo, agora, a.ref, a.status, a.convite_hash || null);
+  if (!mudou.changes) return res.status(409).json({ error: 'Esse pedido já mudou. Atualize a página.' });
+  if (a.convite_hash) _platPrep('UPDATE convites SET cancelado=? WHERE hash=? AND usado_em IS NULL AND cancelado IS NULL').run(agora, a.convite_hash);
+  _platPrep('INSERT INTO convites(hash, email, plano, obs, criado, criado_por, expira) VALUES(?,?,?,?,?,?,?)')
+    .run(hash, a.email || null, p.id, ('Teste grátis de ' + DIAS_TESTE_PLANO + ' dias · ' + (a.nome || '')).slice(0, 200), agora, req.user.id, expira);
+  const link = URL_TMX + '/cadastro?c=' + codigo;
+  const db = readDB(); audit(db, novoLink ? 'teste_gratis_novo_link' : 'teste_gratis_liberado', { email: a.email }, { plano: p.id }, req.user); writeDB(db);
+  const enviado = await _mandarLinkDoTeste(a, link);
+  res.json({ ok: true, link, expira: new Date(expira).toISOString(), enviado });
+});
+app.post('/api/plataforma/assinaturas/:id/recusar-teste', authDiretoriaInterna, (req, res) => {
+  const a = _pedidoDoTeste(req, res, ['pedido']); if (!a) return;
+  _platPrep("UPDATE assinaturas SET status='recusada', atualizado=? WHERE ref=? AND status='pedido'").run(Date.now(), a.ref);
+  const db = readDB(); audit(db, 'teste_gratis_recusado', { email: a.email }, null, req.user); writeDB(db);
+  res.json({ ok: true });
+});
+// Mais 7 dias pra quem está testando (ou já terminou: a conta volta a abrir)
+app.post('/api/plataforma/assinaturas/:id/mais-dias', authDiretoriaInterna, (req, res) => {
+  const a = _pedidoDoTeste(req, res, ['teste', 'teste_fim']); if (!a) return;
+  if (!a.empresa) return res.status(409).json({ error: 'Essa pessoa ainda não criou a conta: os dias nem começaram.' });
+  const ate = Math.max(Date.now(), a.coberto_ate || 0) + DIAS_TESTE_PLANO * 86400000;
+  _platPrep("UPDATE assinaturas SET status='teste', coberto_ate=?, teste_avisado=NULL, atualizado=? WHERE ref=?").run(ate, Date.now(), a.ref);
+  const e = _empresas.get(a.empresa);
+  if (e && e.status === 'bloqueada') {
+    const r = _platPrep("UPDATE empresas SET status='ativa', bloqueio_motivo=NULL, bloqueado_em=NULL, bloqueado_por=NULL WHERE id=? AND bloqueado_por=?").run(e.id, BLOQUEIO_TESTE);
+    if (r.changes) { e.status = 'ativa'; e.motivo = ''; _pedirAoMotor(e.id, 'auditar', { acao: 'empresa_desbloqueada', meta: { por: 'Mais dias de teste' } }).catch(() => {}); }
+  }
+  const db = readDB(); audit(db, 'teste_gratis_mais_dias', { email: a.email, empresa: a.empresa }, { ate: _dataTeste(ate) }, req.user); writeDB(db);
+  _painelCache = null;
+  res.json({ ok: true, ate });
+});
+// De tempos em tempos: avisa faltando 2 dias e fecha o app de quem terminou os 7 dias
+function _testesRodar() {
+  if (!SOU_TMX) return;
+  try {
+    const agora = Date.now();
+    for (const a of _platPrep("SELECT * FROM assinaturas WHERE status='teste' AND empresa IS NOT NULL AND coberto_ate IS NOT NULL").all()) {
+      const e = _empresas.get(a.empresa);
+      if (!e) continue;
+      if (_platPrep("SELECT 1 FROM assinaturas WHERE status='paga' AND (empresa=? OR email=?) LIMIT 1").get(a.empresa, a.email || '-')) {
+        _platPrep("UPDATE assinaturas SET status='assinou', atualizado=? WHERE ref=?").run(agora, a.ref);
+        continue;
+      }
+      if (agora < a.coberto_ate) {
+        if (a.teste_avisado || a.coberto_ate - agora > TESTE_AVISO_MS) continue;
+        _platPrep('UPDATE assinaturas SET teste_avisado=? WHERE ref=?').run(agora, a.ref);
+        const texto = 'O teste vai até ' + _dataTeste(a.coberto_ate) + '. Pra continuar usando a mesma conta, escolha um plano em https://scalroi.com e pague com este mesmo e-mail (' + a.email + ').';
+        _avisarClienteCobranca(a, 'Seu teste grátis da SCALROI está acabando', texto);
+        _pedirAoMotor(e.id, 'notificar', { titulo: '⏳ Seu teste grátis está acabando', texto }).catch(() => {});
+        _avisarDiretoriaTmx('⏳ Teste acabando · ' + e.nome, 'Vai até ' + _dataTeste(a.coberto_ate) + '. Boa hora de falar com ' + (a.nome || 'a pessoa') + '.');
+        continue;
+      }
+      const r = _platPrep("UPDATE assinaturas SET status='teste_fim', atualizado=? WHERE ref=? AND status='teste'").run(agora, a.ref);
+      if (!r.changes || e.status === 'bloqueada') continue;
+      _platPrep("UPDATE empresas SET status='bloqueada', bloqueio_motivo=?, bloqueado_em=?, bloqueado_por=? WHERE id=?").run(MOTIVO_FIM_TESTE, agora, BLOQUEIO_TESTE, e.id);
+      e.status = 'bloqueada'; e.motivo = MOTIVO_FIM_TESTE;
+      const db = readDB(); audit(db, 'empresa_bloqueada', { empresa: e.id, nome: e.nome }, { motivo: MOTIVO_FIM_TESTE, automatico: true }, _USUARIO_COBRANCA); writeDB(db);
+      _pedirAoMotor(e.id, 'auditar', { acao: 'empresa_bloqueada', meta: { motivo: MOTIVO_FIM_TESTE, por: BLOQUEIO_TESTE } }).catch(() => {});
+      _avisarDiretoriaTmx('🏁 Teste terminou · ' + e.nome, (a.nome || a.email) + ' usou os ' + DIAS_TESTE_PLANO + ' dias. A equipe não entra mais; pixel, vendas e links continuam. Em Central › Pedidos dá pra dar mais ' + DIAS_TESTE_PLANO + ' dias.');
+      _avisarClienteCobranca(a, 'Seu teste grátis da SCALROI terminou', 'Está tudo guardado. O pixel, as vendas e os links continuam funcionando. Pra equipe voltar a entrar, escolha um plano em https://scalroi.com e pague com este mesmo e-mail (' + a.email + ').');
+    }
+  } catch (e) { console.error('[TESTE GRÁTIS]', e.message); }
+}
+if (SOU_TMX) setInterval(_testesRodar, Number(process.env.COBRANCA_TICK_MS_TESTE) || 60 * 60 * 1000);
+// Pagamento com o e-mail de quem já tem conta (o caso de quem testou e assinou): liga na empresa que já existe, sem convite
+function _pagoNaContaQueJaExiste(ref, p, motivo) {
+  const a = _assinatura(ref);
+  // o e-mail da conta, ou o do pedido de teste (no cadastro dá pra trocar o e-mail)
+  const doTeste = a && a.email ? _platPrep("SELECT empresa FROM assinaturas WHERE email=? AND empresa IS NOT NULL AND status IN ('teste','teste_fim') ORDER BY criado DESC LIMIT 1").get(a.email) : null;
+  const dona = a && a.email ? (_empresaDoEmail(a.email) || (doTeste && doTeste.empresa)) : null;
+  const e = dona && dona !== EMPRESA_TMX ? _empresas.get(dona) : null;
+  if (!e) return false;
+  const agora = Date.now();
+  const jaPagava = !!_platPrep("SELECT 1 FROM assinaturas WHERE empresa=? AND status='paga' AND ref<>? LIMIT 1").get(e.id, ref);
+  _platPrep('UPDATE assinaturas SET empresa=?, atualizado=? WHERE ref=?').run(e.id, agora, ref);
+  _platPrep("UPDATE assinaturas SET status='assinou', atualizado=? WHERE empresa=? AND status IN ('teste','teste_fim')").run(agora - 1, e.id);
+  // quem já paga um plano não é trocado sozinho: uma compra com o e-mail de outra pessoa não mexe no plano dela
+  if (!jaPagava) _platPrep("UPDATE empresas SET plano=?, origem='compra' WHERE id=?").run(p.id, e.id);
+  if (e.status === 'bloqueada') _voltarAoAr(_assinatura(ref));
+  else _avisarClienteCobranca(a, 'Seu plano ' + p.nome + ' da SCALROI está ativo', 'Recebemos o pagamento. É só continuar usando a mesma conta, com tudo que você já fez.');
+  _avisarDiretoriaTmx((jaPagava ? '⚠️ Segunda assinatura · ' : '💳 Nova assinatura · ') + e.nome, (a.nome || a.email) + ' pagou o ' + p.nome + ' ' + a.ciclo + ' com o e-mail de uma conta que já existe. ' +
+    (jaPagava ? 'A empresa já pagava um plano: confira se a assinatura antiga foi cancelada e troque o plano em Clientes, se for o caso.' : 'Ficou ligado nela, sem link novo.'));
+  try { const db = readDB(); audit(db, 'assinatura_paga', { email: a.email, empresa: e.id }, { plano: p.id, ciclo: a.ciclo, motivo, contaExistente: true }, _USUARIO_COBRANCA); writeDB(db); } catch (x) {}
+  _painelCache = null;
+  console.log('[COBRANÇA] paga em conta que já existe:', p.id, a.ciclo, '(' + motivo + ')');
+  return true;
+}
 
 app.post('/api/assinar', assinarLimiter, async (req, res) => {
   const b = req.body || {};
@@ -11569,8 +11750,8 @@ app.post('/api/assinar', assinarLimiter, async (req, res) => {
   const email = String(b.email || '').trim().toLowerCase().slice(0, 120);
   let zap = String(b.whatsapp || '').replace(/\D/g, '');
   if (zap.length >= 10 && zap.length <= 11) zap = '55' + zap;   // número do Brasil sem o 55
-  // no plano pago a pessoa vai direto pra Pagar.me, que pede os dados no checkout; no grátis eles vêm do formulário
-  if (p.gratis || nome || email || zap) {
+  // a pessoa vai direto pro checkout, que pede os dados (o teste grátis tem rota própria: /api/teste-gratis)
+  if (nome || email || zap) {
     if (!nome) return res.status(400).json({ error: 'Diga o seu nome.', campo: 'nome' });
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Esse e-mail não parece certo.', campo: 'email' });
     if (zap.length < 12 || zap.length > 13) return res.status(400).json({ error: 'O WhatsApp precisa ter DDD e número.', campo: 'whatsapp' });
@@ -11582,18 +11763,6 @@ app.post('/api/assinar', assinarLimiter, async (req, res) => {
   }
   const ref = 'as_' + crypto.randomBytes(18).toString('base64url');
   const agora = Date.now();
-
-  if (p.gratis) {
-    // o teste grátis é liberado pela TMX: vira um pedido (um por e-mail por dia)
-    const ja = _platPrep("SELECT ref FROM assinaturas WHERE email=? AND status='pedido' AND criado>?").get(email, agora - 86400000);
-    if (!ja) {
-      _platPrep('INSERT INTO assinaturas(ref, plano, ciclo, nome, email, whatsapp, criado, status, atualizado) VALUES(?,?,?,?,?,?,?,?,?)')
-        .run(ref, p.id, 'mensal', nome, email, zap, agora, 'pedido', agora);
-      _avisarDiretoriaTmx('🆓 Pedido de teste grátis · ' + nome, email + ' · WhatsApp ' + zap + '. Pra liberar, gere um convite do plano Iniciante na Central TMX Admin › Convites.');
-      try { const db = readDB(); audit(db, 'teste_gratis_pedido', { email }, null, { id: 'site', nome: 'Página de planos', cargo: 'público' }); writeDB(db); } catch (e) {}
-    }
-    return res.json({ ok: true, gratis: true });
-  }
 
   if (!PAGARME_API_KEY) return res.status(503).json({ error: 'A compra pelo site ainda não está ligada. Fale com a SCALROI pelo WhatsApp.' });
   const r = await _abrirCheckout(p, ciclo, { nome, email, whatsapp: zap, ref });
@@ -11910,7 +12079,9 @@ function _tratarVendaPaytTmx(p) {
 
 // A Central TMX Admin vê os pedidos: compras, testes grátis pedidos e o estado de cada cobrança
 app.get('/api/plataforma/assinaturas', authDiretoriaInterna, (req, res) => {
-  const lista = _platPrep('SELECT ref, plano, ciclo, nome, email, whatsapp, criado, status, pago_em, empresa, ultimo_evento, convite_codigo FROM assinaturas ORDER BY criado DESC LIMIT 300').all()
+  const lista = _platPrep('SELECT s.ref, s.plano, s.ciclo, s.nome, s.email, s.whatsapp, s.criado, s.status, s.pago_em, s.empresa, s.ultimo_evento, s.convite_codigo, s.obs, s.coberto_ate, CASE WHEN c.cancelado IS NOT NULL THEN 0 ELSE c.expira END AS link_expira, ' +
+      "(SELECT COUNT(*) FROM assinaturas o WHERE o.ref<>s.ref AND o.whatsapp=s.whatsapp AND o.status IN ('teste','teste_fim','assinou')) AS ja_testou " +
+      'FROM assinaturas s LEFT JOIN convites c ON c.hash=s.convite_hash ORDER BY s.criado DESC LIMIT 300').all()
     .map(({ ref, convite_codigo, ...a }) => Object.assign(a, { id: ref.slice(3, 15), plano_nome: _planoDe(a.plano).nome,
       convite: convite_codigo ? URL_TMX + '/cadastro?c=' + convite_codigo : null }));
   res.json({ cobranca: !!PAGARME_API_KEY, ambiente: /^sk_test_/.test(PAGARME_API_KEY) ? 'teste' : (PAGARME_API_KEY ? 'producao' : null), assinaturas: lista });
@@ -11993,7 +12164,10 @@ function _atenderMotor(empresa, cmd, d) {
   if (cmd === 'meu-plano') {
     const e = _platPrep('SELECT plano, status, criada, origem FROM empresas WHERE id=?').get(empresa) || {};
     return _cobrancaDaEmpresa(empresa).catch(() => ({ ligada: !!PAGARME_API_KEY }))
-      .then(cobranca => ({ ok: true, plano: e.plano || 'teste', status: e.status || 'ativa', criada: e.criada || null, origem: e.origem || '', cobranca }));
+      .then(cobranca => {
+        const t = _platPrep("SELECT coberto_ate FROM assinaturas WHERE empresa=? AND status='teste' ORDER BY criado DESC LIMIT 1").get(empresa);
+        return { ok: true, plano: e.plano || 'teste', status: e.status || 'ativa', criada: e.criada || null, origem: e.origem || '', cobranca, testeAte: t ? t.coberto_ate : null };
+      });
   }
   if (cmd === 'chamado-listar') {
     return { ok: true, chamados: _platPrep('SELECT id, assunto, tipo, projeto, status, criado, atualizado, aberto_por_nome FROM chamados WHERE empresa=? ORDER BY atualizado DESC LIMIT 200').all(empresa) };
@@ -12075,7 +12249,7 @@ async function _montarPainel() {
   const empresas = regs.map((e, i) => {
     const m = _motores.get(e.id), r = resumos[i];
     const p = _planoDe(e.plano);
-    const a = assin.filter(x => x.empresa === e.id).sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0))[0] || null;
+    const a = assin.filter(x => x.empresa === e.id && x.status !== 'assinou').sort((x, y) => (y.atualizado || 0) - (x.atualizado || 0))[0] || null;
     const quedas = (m && m.quedasEm) || [];
     return Object.assign({}, e, { plano: p.id, planoNome: p.nome, mensal: p.mensal == null ? null : p.mensal,
       contas: _platPrep('SELECT COUNT(*) n FROM contas WHERE empresa=?').get(e.id).n,
@@ -12083,7 +12257,7 @@ async function _montarPainel() {
         quedasHoje: quedas.filter(t => t >= d1).length, ultimaQueda: quedas.length ? quedas[quedas.length - 1] : null, subiuEm: (m && m.subiuEm) || null },
       resumo: limpa(r), erroResumo: r && r.ok ? null : ((r && r.erro) || 'sem resposta'),
       limites: limitesDe(e.plano, r && r.ok ? r.uso : null),
-      assinatura: a ? { status: a.status, ciclo: a.ciclo, valorMes: valorMes(a), pago_em: a.pago_em || null, atualizado: a.atualizado || null } : null });
+      assinatura: a ? { status: a.status, ciclo: a.ciclo, valorMes: valorMes(a), pago_em: a.pago_em || null, atualizado: a.atualizado || null, testeAte: /^teste/.test(a.status) ? (a.coberto_ate || null) : null } : null });
   });
   // receita (o que a Pagar.me cobra todo mês; o anual entra dividido por 12)
   const inicioMes = new Date(); inicioMes.setUTCDate(1); inicioMes.setUTCHours(3, 0, 0, 0);

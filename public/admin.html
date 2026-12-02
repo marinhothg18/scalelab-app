@@ -259,7 +259,7 @@ textarea.resp{width:100%;margin-top:14px;background:rgba(255,255,255,.04);border
   function aLiberar(){ return PEDIDOS.filter(function(p){ return p.status === 'pedido' && !convDoPedido(p); }).length; }
   function chAbertos(){ return CHAMADOS.filter(function(c){ return c.status === 'aberto'; }).length; }
   function esperando(){ return CONVITES.filter(function(c){ return c.situacao === 'esperando'; }).length; }
-  function emTeste(e){ return e.plano === 'teste' || (e.plano === 'iniciante'); }
+  function emTeste(e){ return e.plano === 'teste' || e.plano === 'iniciante' || !!(e.assinatura && e.assinatura.status === 'teste'); }
   function pago(e){ return !!(e.mensal && e.assinatura && (e.assinatura.status === 'paga' || e.assinatura.status === 'atrasada')); }
   function maiorUso(e){ var m = null; (e.limites || []).forEach(function(l){ if(l.limite && l.usado != null){ var r = l.usado / l.limite; if(!m || r > m.r) m = { r: r, l: l }; } }); return m; }
   function perto(e){ return (e.limites || []).filter(function(l){ return l.limite && l.usado != null && l.usado / l.limite >= .8; }); }
@@ -336,11 +336,13 @@ textarea.resp{width:100%;margin-top:14px;background:rgba(255,255,255,.04);border
   }
   function topo(t, p, acoes){ return '<div class="topo"><div><h1>'+t+'</h1><p>'+p+'</p></div><div class="acoes">'+(acoes || '')+'</div></div>'; }
   var BTN_ATUALIZAR = '<button class="btn" data-acao="atualizar">↻ Atualizar</button>';
+  function faltam(ate){ var d = Math.ceil(((ate || 0) - Date.now()) / 86400000); return d <= 0 ? 'termina hoje' : d === 1 ? 'falta 1 dia' : 'faltam ' + d + ' dias'; }
   function stCliente(e){
     if(e.tmx) return '<span class="st az">É a sua empresa</span>';
     if(e.status !== 'ativa') return '<span class="st cr" title="'+esc(e.bloqueio_motivo || '')+'">Bloqueada</span>';
     if(e.assinatura && e.assinatura.status === 'atrasada') return '<span class="st cr">Pagamento atrasado</span>';
     if(pago(e)) return '<span class="st ok">Pagando</span>';
+    if(e.assinatura && e.assinatura.status === 'teste') return '<span class="st az">Teste grátis · ' + faltam(e.assinatura.testeAte) + '</span>';
     return '<span class="st ne">'+(e.plano === 'iniciante' ? 'Iniciante grátis' : e.plano === 'teste' ? 'Teste' : 'Sem cobrança')+'</span>';
   }
   function stMotor(e){
@@ -454,14 +456,14 @@ textarea.resp{width:100%;margin-top:14px;background:rgba(255,255,255,.04);border
       (e.status === 'ativa' ? '<button class="btn perigo" data-bloquear="'+esc(e.id)+'">Bloquear</button>' : '<button class="btn verde" data-desbloquear="'+esc(e.id)+'">Desbloquear</button>') + '</div>';
     var anim = gavetaVista !== aberto; gavetaVista = aberto;
     return '<div class="fundo" data-fechar="1"><aside class="gaveta'+(anim ? ' anim' : '')+'" role="dialog" aria-modal="true" aria-label="'+esc(e.nome)+'">' +
-      '<div class="cab"><div><h2 class="nome">'+esc(e.nome)+'</h2><div class="mini">'+esc(e.id)+(e.criada ? ' · desde ' + data(e.criada) : '')+(e.dono_email ? ' · ' + esc(e.dono_email) : '')+(e.origem === 'convite' ? ' · veio por convite' : e.origem === 'teste' ? ' · empresa de teste' : '')+'</div></div><button class="x" data-fechar="1" aria-label="Fechar">×</button></div>' +
+      '<div class="cab"><div><h2 class="nome">'+esc(e.nome)+'</h2><div class="mini">'+esc(e.id)+(e.criada ? ' · desde ' + data(e.criada) : '')+(e.dono_email ? ' · ' + esc(e.dono_email) : '')+(e.origem === 'convite' ? ' · veio por convite' : e.origem === 'teste' ? ' · empresa de teste' : e.origem === 'teste-gratis' ? ' · veio pelo teste grátis' : '')+'</div></div><button class="x" data-fechar="1" aria-label="Fechar">×</button></div>' +
       '<div class="tags">'+stCliente(e)+' '+stMotor(e)+(e.status !== 'ativa' && e.bloqueio_motivo ? ' <span class="mini">motivo: '+esc(e.bloqueio_motivo)+'</span>' : '')+'</div>' + acoes +
       (r ? '' : '<div class="nota av">O motor desta empresa não respondeu agora ('+esc(e.erroResumo || 'sem resposta')+'). Os números voltam quando ele responder.</div>') +
       (r ? '<div class="card"><h2>Vendas aprovadas por semana</h2><div class="sub" style="margin-bottom:8px">Últimas 12 semanas</div>'+(r.vendasSemanas.some(function(v){ return v; }) ? area(r.vendasSemanas, semanas(), { titulo: 'Vendas por semana' }) : '<div class="vazio-g">Nenhuma venda aprovada nessas 12 semanas.</div>')+'</div>' : '') +
       (r && !e.tmx ? '<div class="card"><h2>Uso do plano '+esc(e.planoNome)+'</h2><div class="sub" style="margin-bottom:12px">O mesmo que o cliente vê em Configurações › Meu plano</div>'+e.limites.map(linhaUso).join('')+'</div>' : '') +
       (r ? '<div class="card"><h2>Projetos ('+r.projetos.length+')</h2><div class="tags" style="margin-top:10px">'+(r.projetos.length ? r.projetos.map(function(p){ return '<span class="tag">'+esc(p)+'</span>'; }).join('') : '<span class="mini">Nenhum projeto ainda.</span>')+'</div></div>' : '') +
       (r ? '<div class="card"><h2>O que mais usa</h2><div class="sub" style="margin-bottom:10px">Itens criados ou mexidos em 30 dias</div>'+barrasH(modulos, { titulo: 'Módulos', vazio: 'Ninguém mexeu em nada nos últimos 30 dias.' })+'</div>' : '') +
-      (!e.tmx ? '<div class="card"><h2>Assinatura</h2>'+(a ? '<div class="tres"><div><small class="mini">Situação</small><b>'+esc(a.status)+'</b></div><div><small class="mini">Valor por mês</small><b>'+brl(a.valorMes)+'</b></div><div><small class="mini">'+(a.ciclo === 'anual' ? 'Anual · pago em' : 'Mensal · pago em')+'</small><b>'+data(a.pago_em)+'</b></div></div>' : '<div class="sub">Sem assinatura na Pagar.me: '+(e.origem === 'convite' ? 'entrou por convite.' : 'empresa criada pela Central.')+'</div>')+'</div>' : '') +
+      (!e.tmx ? '<div class="card"><h2>Assinatura</h2>'+(a && /^teste/.test(a.status) ? '<div class="sub">'+(a.status === 'teste' ? 'Teste grátis até '+data(a.testeAte)+' ('+faltam(a.testeAte)+').' : 'O teste grátis terminou em '+data(a.testeAte)+'.')+' Pra dar mais 7 dias: Pedidos.</div>' : a ? '<div class="tres"><div><small class="mini">Situação</small><b>'+esc(a.status)+'</b></div><div><small class="mini">Valor por mês</small><b>'+brl(a.valorMes)+'</b></div><div><small class="mini">'+(a.ciclo === 'anual' ? 'Anual · pago em' : 'Mensal · pago em')+'</small><b>'+data(a.pago_em)+'</b></div></div>' : '<div class="sub">Sem assinatura na Pagar.me: '+(e.origem === 'convite' ? 'entrou por convite.' : 'empresa criada pela Central.')+'</div>')+'</div>' : '') +
       (r ? '<div class="card"><h2>Motor desta empresa</h2><div class="tres"><div><small class="mini">Memória</small><b>'+mb(r.memMB)+'</b></div><div><small class="mini">Banco</small><b>'+r.bancoMB.toLocaleString('pt-BR')+' MB</b></div><div><small class="mini">Quedas hoje</small><b>'+(e.motor.quedasHoje || 0)+'</b></div></div><div class="mini" style="margin-top:10px">No ar há '+duracao(r.noArSeg)+' · última cópia do banco '+esc(ha(r.ultimoBackup))+'</div></div>' : '') +
       (!e.tmx ? '<div class="card"><h2>Chamados</h2>'+(chs.length ? '<ul class="lista">'+chs.map(function(c){ return '<li><span class="t">#'+c.id+' · '+esc(c.assunto)+'<small>'+esc(c.tipo || '')+' · '+data(c.atualizado, true)+'</small></span>'+stCh(c.status)+'<button class="btn peq" data-ch="'+c.id+'">Abrir</button></li>'; }).join('')+'</ul>' : '<div class="sub">Nenhum chamado.</div>')+'</div>' : '') +
     '</aside></div>';
@@ -622,31 +624,38 @@ textarea.resp{width:100%;margin-top:14px;background:rgba(255,255,255,.04);border
       '<div class="tab"><table style="min-width:820px"><thead><tr><th>Situação</th><th>E-mail</th><th>Anotação</th><th>Criado</th><th>Vence</th><th>Empresa criada</th><th></th></tr></thead><tbody>'+linhas+'</tbody></table></div>';
   }
   // ── Pedidos ──
-  var STP = { pedido:['Teste grátis a liberar','av'], aguardando:['Esperando o pagamento','ne'], paga:['Paga','ok'], atrasada:['Atrasada','cr'], cancelada:['Cancelada','ne'] };
+  var STP = { pedido:['Teste grátis a liberar','av'], teste:['Teste liberado','az'], teste_fim:['Teste terminou','ne'], recusada:['Recusado','ne'], assinou:['Testou e assinou','ok'], aguardando:['Esperando o pagamento','ne'], paga:['Paga','ok'], atrasada:['Atrasada','cr'], cancelada:['Cancelada','ne'] };
   function telaPedidos(){
-    var filtros = [['liberar','Teste grátis a liberar', function(p){ return p.status === 'pedido' && !convDoPedido(p); }],
+    var filtros = [['liberar','Teste grátis a liberar', function(p){ return p.status === 'pedido' && !convDoPedido(p); }], ['testando','Em teste', function(p){ return p.status === 'teste'; }], ['terminou','Teste terminou', function(p){ return p.status === 'teste_fim'; }],
       ['pagas','Pagas', function(p){ return p.status === 'paga'; }], ['aguardando','Esperando pagamento', function(p){ return p.status === 'aguardando'; }],
       ['problema','Atrasadas e canceladas', function(p){ return p.status === 'atrasada' || p.status === 'cancelada'; }], ['todos','Todos', function(){ return true; }]];
     var atual = filtros.find(function(f){ return f[0] === filtroPed; }) || filtros[0];
     var chips = filtros.map(function(f){ return '<button class="chip'+(filtroPed===f[0]?' on':'')+'" data-fped="'+f[0]+'">'+f[1]+' · '+PEDIDOS.filter(f[2]).length+'</button>'; }).join('');
     var linhas = PEDIDOS.filter(atual[2]).map(function(p){
       var st = STP[p.status] || [p.status, 'ne'], cv = convDoPedido(p);
-      var situacao = p.status === 'pedido' && cv ? '<span class="st az">Convite gerado</span><div class="mini">'+esc(cv.situacao === 'usado' ? 'já se cadastrou' : cv.situacao)+'</div>' : '<span class="st '+st[1]+'">'+esc(st[0])+'</span>';
+      var situacao = p.status === 'pedido' && cv ? '<span class="st az">Convite gerado</span><div class="mini">'+esc(cv.situacao === 'usado' ? 'já se cadastrou' : cv.situacao)+'</div>' : '<span class="st '+st[1]+'">'+esc(p.status === 'teste' && p.empresa ? 'Em teste' : st[0])+'</span>';
+      var venceu = p.status === 'teste' && !p.empresa && (p.link_expira || 0) < Date.now();
+      if(p.status === 'teste') situacao += '<div class="mini">'+(p.empresa ? faltam(p.coberto_ate)+' · até '+data(p.coberto_ate) : venceu ? 'o link venceu sem uso' : 'esperando criar a conta')+'</div>';
+      if(p.status === 'teste_fim' && p.coberto_ate) situacao += '<div class="mini">em '+data(p.coberto_ate)+'</div>';
       var empresa = p.empresa ? esc((empDe(p.empresa) || {}).nome || p.empresa) : (p.convite ? '<span class="mini">link de cadastro pronto, ainda não usou</span>' : '<span class="mini">—</span>');
       var acao = '';
-      if(p.status === 'pedido' && !cv) acao = '<button class="btn peq pri" data-liberar="'+esc(p.id)+'">Liberar teste grátis</button>';
-      else if(p.convite && !p.empresa) acao = '<button class="btn peq" data-copiar="'+esc(p.convite)+'">Copiar link do cadastro</button>' + (p.whatsapp ? '<a class="btn peq" target="_blank" rel="noopener" href="https://wa.me/'+esc(String(p.whatsapp).replace(/\D/g, ''))+'?text='+encodeURIComponent('Oi, ' + (p.nome || '') + '! Aqui está o seu link pra criar a conta na SCALROI: ' + p.convite)+'">WhatsApp</a>' : '');
+      if(p.status === 'pedido' && !cv) acao = '<button class="btn peq pri" data-liberar="'+esc(p.id)+'">Liberar teste grátis</button><button class="btn peq" data-recusar="'+esc(p.id)+'">Recusar</button>';
+      else if(venceu) acao = '<button class="btn peq pri" data-liberar="'+esc(p.id)+'" data-novo="1">Gerar link novo</button>';
+      else if((p.status === 'teste' || p.status === 'teste_fim') && p.empresa) acao = '<button class="btn peq" data-maisdias="'+esc(p.id)+'">Dar mais 7 dias</button>';
+      else if(p.convite && !p.empresa) acao = '<button class="btn peq" data-copiar="'+esc(p.convite)+'">Copiar link do cadastro</button>' + (p.whatsapp ? '<a class="btn peq" target="_blank" rel="noopener" href="https://wa.me/'+esc(String(p.whatsapp).replace(/\D/g, ''))+'?text='+encodeURIComponent('Oi, ' + (p.nome || '').split(' ')[0] + '! ' + (p.status === 'teste' ? 'Seu teste grátis de 7 dias da SCALROI está liberado. ' : '') + 'Aqui está o seu link pra criar a conta na SCALROI: ' + p.convite)+'">WhatsApp</a>' : '');
       var contato = (p.email || '') + (p.whatsapp ? (p.email ? ' · ' : '') + p.whatsapp : '');
       return '<tr><td class="mini num">'+data(p.criado, true)+'</td><td><b>'+esc(p.nome || '—')+'</b><div class="mini">'+(contato ? esc(contato) : (p.status === 'paga' || p.status === 'aguardando' ? 'o contato chega com o aviso da Pagar.me' : '—'))+'</div></td>' +
-        '<td>'+esc(p.plano_nome || p.plano)+'<div class="mini">'+esc(p.ciclo === 'anual' ? 'anual' : 'mensal')+'</div></td><td>'+situacao+'</td><td>'+empresa+'</td>' +
+        '<td>'+esc(p.plano_nome || p.plano)+'<div class="mini">'+(/^(pedido|teste|teste_fim|recusada|assinou)$/.test(p.status) ? 'teste de 7 dias'+(p.obs ? '<br>investe: '+esc(p.obs.charAt(0).toLowerCase() + p.obs.slice(1)) : '')+(p.ja_testou ? '<br><b>esse WhatsApp já testou antes</b>' : '') : esc(p.ciclo === 'anual' ? 'anual' : 'mensal'))+'</div></td><td>'+situacao+'</td><td>'+empresa+'</td>' +
         '<td><div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap">'+acao+'</div></td></tr>';
     }).join('') || '<tr><td colspan="6" class="vazio">Nada aqui.</td></tr>';
-    var aviso1 = !COBRANCA.cobranca ? '<div class="filtros"><span class="nota av">A cobrança ainda não está ligada: falta pôr a chave da Pagar.me no Railway. Os pedidos de teste grátis já chegam pela página de planos.</span></div>'
+    var aviso1 = VENDA && VENDA.gateway === 'payt' ? '' : !COBRANCA.cobranca ? '<div class="filtros"><span class="nota av">A cobrança ainda não está ligada: falta pôr a chave da Pagar.me no Railway. Os pedidos de teste grátis já chegam pela página de planos.</span></div>'
       : COBRANCA.ambiente === 'teste' ? '<div class="filtros"><span class="nota az">Pagar.me em modo de teste: os pagamentos daqui não são de verdade.</span></div>' : '';
     var res = '';
     if(liberado){
-      var msg = 'Oi, ' + (liberado.nome || '') + '! Seu teste grátis da SCALROI está liberado. Crie a sua conta por este link: ' + liberado.link;
+      var msg = 'Oi, ' + (liberado.nome || '').split(' ')[0] + '! Seu teste grátis de 7 dias da SCALROI está liberado. Crie a sua conta por este link: ' + liberado.link;
+      var foi = liberado.enviado || {}, por = [foi.whatsapp ? 'WhatsApp' : '', foi.email ? 'e-mail' : ''].filter(Boolean).join(' e ');
       res = '<div class="card solto"><div class="resultado" role="status" style="margin-top:0"><b>Teste grátis liberado pra '+esc(liberado.nome || liberado.email)+'. O link vale uma vez e vence em '+esc(data(Date.parse(liberado.expira), true))+'.</b>' +
+        '<div class="mini" style="margin:4px 0 8px">'+(por ? 'O link já foi sozinho por '+por+'.' : 'O envio automático não saiu: mande o link você mesmo pelo botão abaixo.')+'</div>' +
         '<code>'+esc(liberado.link)+'</code><div class="acoes"><button class="btn pri" data-copiar="'+esc(liberado.link)+'">Copiar link</button>' +
         '<a class="btn" href="https://wa.me/'+esc(String(liberado.zap || '').replace(/\D/g, ''))+'?text='+encodeURIComponent(msg)+'" target="_blank" rel="noopener">Mandar no WhatsApp '+esc(liberado.zap || '')+'</a></div></div></div>';
     }
@@ -762,6 +771,11 @@ textarea.resp{width:100%;margin-top:14px;background:rgba(255,255,255,.04);border
       '<label class="mini" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="sp-avisar" checked> Avisar a Diretoria da empresa que o suporte entrou</label>' +
       '<div class="erro" id="sp-erro"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-acao="fechar-modal">Cancelar</button><button class="btn pri" data-acao="entrar-suporte" data-id="'+esc(e.id)+'">Entrar</button></div></div></div>';
   }
+  function modalRecusar(p){
+    return '<div class="porta modal" data-fundo="1"><div class="caixa" style="max-width:440px" role="dialog" aria-modal="true" aria-label="Recusar pedido">' +
+      '<h1 style="margin:0 0 6px">Recusar o teste de '+esc(p.nome || p.email)+'?</h1><p style="margin:0 0 14px">O pedido sai da fila e nada é enviado pra pessoa. Se ela pedir de novo outro dia, o pedido volta a aparecer aqui.</p>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" data-acao="fechar-modal">Cancelar</button><button class="btn perigo" data-acao="confirmar-recusa" data-id="'+esc(p.id)+'">Recusar</button></div></div></div>';
+  }
   function modalBloquear(e){
     return '<div class="porta modal" data-fundo="1"><div class="caixa" style="max-width:440px" role="dialog" aria-modal="true" aria-label="Bloquear">' +
       '<h1 style="margin:0 0 6px">Bloquear a '+esc(e.nome)+'?</h1><p style="margin:0 0 14px">A equipe deles vê “conta suspensa” ao entrar. O pixel, as vendas e as páginas continuam gravando, então nada se perde. Dá pra desbloquear a qualquer hora.</p>' +
@@ -842,7 +856,7 @@ textarea.resp{width:100%;margin-top:14px;background:rgba(255,255,255,.04);border
   });
   document.addEventListener('keydown', function(ev){ if(ev.key === 'Escape' && (aberto || modal)){ if(modal) modal = ''; else aberto = null; pintar(); } });
   raiz.addEventListener('click', function(ev){
-    var a = ev.target.closest('[data-recomecar],[data-tela],[data-acao],[data-cancelar],[data-suporte],[data-bloquear],[data-desbloquear],[data-ch],[data-fch],[data-fundo],[data-fechar],[data-fped],[data-fcli],[data-liberar],[data-copiar],[data-c],[data-gw]'); if(!a) return;
+    var a = ev.target.closest('[data-recomecar],[data-tela],[data-acao],[data-cancelar],[data-suporte],[data-bloquear],[data-desbloquear],[data-ch],[data-fch],[data-fundo],[data-fechar],[data-fped],[data-fcli],[data-liberar],[data-recusar],[data-maisdias],[data-copiar],[data-c],[data-gw]'); if(!a) return;
     if(a.dataset.gw){ gwEscolhido = a.dataset.gw; return pintar(); }
     if(a.dataset.fundo){ if(ev.target === a){ modal = ''; pintar(); } return; }
     if(a.dataset.fechar){ if(ev.target === a || a.classList.contains('x')){ aberto = null; pintar(); } return; }
@@ -869,10 +883,20 @@ textarea.resp{width:100%;margin-top:14px;background:rgba(255,255,255,.04);border
     if(a.dataset.liberar){
       var ped = PEDIDOS.find(function(x){ return x.id === a.dataset.liberar; }); if(!ped) return;
       a.disabled = true; a.textContent = 'Liberando…';
-      return api('POST', '/api/plataforma/convites', { email: ped.email, obs: 'Teste grátis · ' + (ped.nome || ''), dias: 7, plano: 'iniciante' }).then(function(r){
-        if(!r.ok){ aviso(r.j.error || 'Não consegui gerar o convite.'); return carregar(); }
-        liberado = { link: r.j.link, expira: r.j.expira, nome: ped.nome, email: ped.email, zap: ped.whatsapp };
-        return carregar();
+      return api('POST', '/api/plataforma/assinaturas/' + encodeURIComponent(ped.id) + '/liberar-teste', { novoLink: !!a.dataset.novo }).then(function(r){
+        if(!r.ok){ aviso(r.j.error || 'Não consegui liberar o teste.'); return carregar(); }
+        liberado = { link: r.j.link, expira: r.j.expira, nome: ped.nome, email: ped.email, zap: ped.whatsapp, enviado: r.j.enviado };
+        return carregar().then(function(){ window.scrollTo(0, 0); });
+      });
+    }
+    if(a.dataset.recusar){
+      var pr = PEDIDOS.find(function(x){ return x.id === a.dataset.recusar; }); if(!pr) return;
+      modal = modalRecusar(pr); return pintar();
+    }
+    if(a.dataset.maisdias){
+      a.disabled = true; a.textContent = 'Dando…';
+      return api('POST', '/api/plataforma/assinaturas/' + encodeURIComponent(a.dataset.maisdias) + '/mais-dias').then(function(r){
+        aviso(r.ok ? 'Pronto: o teste vai até ' + data(r.j.ate) + '.' : (r.j.error || 'Não consegui dar mais dias.')); return carregar(true);
       });
     }
     if(a.dataset.cancelar){
@@ -885,6 +909,12 @@ textarea.resp{width:100%;margin-top:14px;background:rgba(255,255,255,.04);border
     if(ac === 'atualizar'){ a.disabled = true; document.querySelector('.main') && document.querySelector('.main').classList.add('carregando'); return carregar(true).then(function(){ aviso('Atualizado.'); }); }
     if(ac === 'atualizar-aud'){ AUD = null; pintar(); return carregarAuditoria().then(pintar); }
     if(ac === 'fechar-modal'){ modal = ''; return pintar(); }
+    if(ac === 'confirmar-recusa'){
+      a.disabled = true;
+      return api('POST', '/api/plataforma/assinaturas/' + encodeURIComponent(a.dataset.id) + '/recusar-teste').then(function(r){
+        modal = ''; aviso(r.ok ? 'Pedido recusado.' : (r.j.error || 'Não consegui recusar.')); return carregar();
+      });
+    }
     if(ac === 'salvar-venda'){
       var links = {}, erroL = '';
       document.querySelectorAll('[data-link]').forEach(function(i){ var v = i.value.trim(); if(v && !/^https:\/\/\S+$/i.test(v)) erroL = 'O link do ' + i.dataset.rot + ' precisa começar com https://'; links[i.dataset.link] = v; });

@@ -237,6 +237,19 @@ code.px{display:block;background:#F8FAFC;border:1px solid var(--t-borda);border-
 @media (prefers-reduced-motion:reduce){.giro{animation:none}}
 #volta{min-height:100vh;min-height:100dvh;display:flex;justify-content:center;align-items:flex-start;padding:10vh 16px 40px;background:radial-gradient(900px 500px at 70% 0%,rgba(21,128,61,.28),transparent 62%),var(--bg)}
 @media (max-width:700px){ .cartao{padding:26px 20px} }
+#jt-cartao{position:relative}
+.jt-x{position:absolute;top:12px;right:12px;background:none;border:0;color:var(--tx2);font-size:24px;line-height:1;cursor:pointer;padding:8px 10px}
+.jt-x:hover{color:var(--tx)}
+.jt-erro{color:#FCA5A5;font-size:13px;line-height:1.45;margin:-4px 0 12px}
+.jt-erro:empty{display:none}
+.jt-leg{font-size:12px;color:var(--tx2);text-align:center;margin-top:12px;line-height:1.5}
+.jt-leg a{color:inherit}
+select.in{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#94A3B8 50%),linear-gradient(135deg,#94A3B8 50%,transparent 50%);background-position:calc(100% - 19px) 50%,calc(100% - 14px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+select.in option{background:#0A1430;color:#F1F5F9}
+@media (max-width:700px){ #jt-form .in{font-size:16px} }   /* abaixo de 16px o iPhone dá zoom ao tocar no campo */
+.jt-pega{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.assinar-ja{display:block;width:100%;background:none;border:0;color:var(--tx2);font:600 13px var(--f);cursor:pointer;padding:4px;margin-top:-4px;text-align:center;text-decoration:underline;text-underline-offset:3px}
+.assinar-ja:hover{color:var(--tx)}
 
 /* Planos Pro, Elite e Premium (09/11/2026) */
 .v-comp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
@@ -359,7 +372,7 @@ body{background:radial-gradient(1100px 620px at 88% -8%,rgba(34,217,74,.16),tran
     <a class="lnk some" href="#planos">Planos</a>
     <a class="lnk some" href="#duvidas">Dúvidas</a>
     <a class="lnk" href="/ScaleLab.html">Entrar</a>
-    <a class="btn peq" href="#planos">Testar grátis</a>
+    <a class="btn peq" href="#planos" data-teste="">Testar grátis</a>
   </nav>
 </div></header>
 
@@ -369,8 +382,8 @@ body{background:radial-gradient(1100px 620px at 88% -8%,rgba(34,217,74,.16),tran
     <span class="rot">Para quem vende com tráfego pago</span>
     <h1>O tráfego, o funil e o time de cada projeto <em>no mesmo painel</em>.</h1>
     <p class="sub">Veja de qual anúncio veio cada venda, em qual checkout ela fechou e quem do time precisa agir agora. Sem planilha e sem cinco abas abertas.</p>
-    <div class="acoes"><a class="btn" href="#planos">Testar 7 dias grátis</a><a class="btn contorno" href="#funcionalidades">Ver o que ele faz</a></div>
-    <div class="miudo"><span>7 dias grátis</span><span>Todas as ferramentas em todos os planos</span><span>Sem fidelidade</span></div>
+    <div class="acoes"><a class="btn" href="#planos" data-teste="">Testar 7 dias grátis</a><a class="btn contorno" href="#funcionalidades">Ver o que ele faz</a></div>
+    <div class="miudo"><span>7 dias grátis, sem cartão</span><span>Todas as ferramentas em todos os planos</span><span>Sem fidelidade</span></div>
   </div>
   <div class="vitrine">
     <div class="flut f2"><span class="ic" style="background:#DCFCE7">💰</span><span><b>Venda aprovada · R$ 697</b><small>AD216.2 · conta 3 · agora</small></span></div>
@@ -797,8 +810,8 @@ body{background:radial-gradient(1100px 620px at 88% -8%,rgba(34,217,74,.16),tran
 <section class="sec" id="como-funciona"><div class="larg">
   <div class="topo"><div><span class="rot">Como funciona</span><h2>Do teste à primeira venda</h2></div></div>
   <div class="passos">
-    <div><b>Comece os 7 dias grátis</b><p>Escolha o plano e coloque o cartão no checkout. A primeira cobrança só acontece depois dos 7 dias.</p></div>
-    <div><b>Crie a sua conta</b><p>O link chega no e-mail e no WhatsApp da compra. É só criar o acesso e dar o nome da empresa e dos projetos.</p></div>
+    <div><b>Peça os 7 dias grátis</b><p>Preencha o formulário com nome, e-mail e WhatsApp. Não precisa de cartão.</p></div>
+    <div><b>Crie a sua conta</b><p>Quando o teste é liberado, o link chega no seu WhatsApp. É só criar o acesso e dar o nome da empresa e dos projetos. Os 7 dias contam daí.</p></div>
     <div><b>Ligue os seus projetos</b><p>Meta, pixel e checkout, na aba Integrações de cada projeto. Aí as vendas começam a aparecer.</p></div>
   </div>
 </div></section>
@@ -811,7 +824,7 @@ body{background:radial-gradient(1100px 620px at 88% -8%,rgba(34,217,74,.16),tran
   <div class="grade" id="grade"><div class="carregando">Carregando os planos…</div></div>
   <div class="erro-msg" id="grade-erro" role="alert"></div>
   <p class="todos">Todas as ferramentas em todos os planos: Demandas, Criativos, Rituais, Arquivos, Tráfego, Análise de tráfego, Projetos, Financeiro e Pixel Pro.</p>
-  <div class="v-gar"><b>7 dias grátis</b><span>Você coloca o cartão e usa todas as ferramentas. A primeira cobrança só acontece depois dos 7 dias, e quem cancelar antes não paga nada.</span></div>
+  <div class="v-gar"><b>7 dias grátis, sem cartão</b><span>Você usa todas as ferramentas e nada é cobrado. Se gostar, assina um plano e continua na mesma conta.</span></div>
 </div></section>
 
 <section class="sec" id="duvidas"><div class="larg">
@@ -825,7 +838,7 @@ body{background:radial-gradient(1100px 620px at 88% -8%,rgba(34,217,74,.16),tran
     <details><summary>A SCALROI mexe nas minhas campanhas sozinha?</summary><p>Sim, se você quiser. Nas Regras você cria automações que pausam, ativam e aumentam o orçamento das suas campanhas sozinhas, de acordo com os números (CPA, ROAS, vendas e gasto). Cada mudança fica registrada, e a execução automática só começa quando você liga.</p></details>
     <details><summary>O meu time entra junto?</summary><p>Sim. Cada pessoa tem login e cargo próprios e vê só o que precisa. O limite de pessoas depende do plano.</p></details>
     <details><summary>Meus dados ficam separados?</summary><p>Sim. Cada empresa tem banco e endereço próprios. Ninguém vê os dados de outra.</p></details>
-    <details><summary>Como funciona o teste grátis?</summary><p>Você coloca o cartão no checkout e usa todas as ferramentas do plano por 7 dias. A primeira cobrança só acontece depois disso. Se cancelar antes, não paga nada.</p></details>
+    <details><summary>Como funciona o teste grátis?</summary><p>Você preenche o formulário e a SCALROI libera o acesso. São 7 dias com todas as ferramentas, sem cartão, contados do dia em que você cria a conta. No fim, é só escolher um plano pra continuar na mesma conta. Se não escolher, nada é cobrado.</p></details>
     <details><summary>Como eu cancelo?</summary><p>Pelo Suporte, dentro da SCALROI. Não tem fidelidade: o acesso fica até o fim do período já pago.</p></details>
   </div>
 </div></section>
@@ -833,11 +846,14 @@ body{background:radial-gradient(1100px 620px at 88% -8%,rgba(34,217,74,.16),tran
 <section class="final"><div class="larg">
   <span class="rot">Comece hoje</span>
   <h2>A sua operação inteira no mesmo painel.</h2>
-  <p>Teste por 7 dias, com todas as ferramentas. Depois, planos a partir de R$ 97 por mês.</p>
-  <a class="btn" href="#planos">Ver os planos</a>
+  <p>Teste por 7 dias, com todas as ferramentas e sem cartão. Depois, planos a partir de R$ 97 por mês.</p>
+  <a class="btn" href="#planos" data-teste="">Testar 7 dias grátis</a>
 </div></section>
 <footer class="rod"><div class="larg"><span>SCALROI · <a href="/privacidade" style="color:inherit">Privacidade</a> · <a href="/termos" style="color:inherit">Termos</a> · <a href="/exclusao-de-dados" style="color:inherit">Exclusão de dados</a></span><span id="rod-pag">Pagamento em página segura</span></div></footer>
 </div>
+
+<!-- TESTE GRÁTIS: o pedido cai na Central e a SCALROI libera -->
+<div class="fundo-jan" id="jan-teste" hidden><div class="cartao" role="dialog" aria-modal="true" aria-labelledby="jt-tit" id="jt-cartao"></div></div>
 
 <!-- VOLTA DO PAGAMENTO (/planos/obrigado?r=…) -->
 <main id="volta" hidden>
@@ -861,11 +877,12 @@ body{background:radial-gradient(1100px 620px at 88% -8%,rgba(34,217,74,.16),tran
       var anual = E.ciclo === 'anual';
       var preco = p.gratis ? 'Grátis' : brl(anual ? p.anual : p.mensal);
       var per = p.gratis ? 'por 30 dias' : (anual ? '/ano' : '/mês');
-      var cond = (p.testeDias || 7) + ' dias grátis, depois ' + preco + (anual ? ' por ano' : ' por mês');
-      // sem o link da Payt colado na Central, o botão não promete o teste: leva pro WhatsApp
+      var cond = (p.testeDias || 7) + ' dias grátis, sem cartão';
+      // sem o link da Payt colado na Central, assinar leva pro WhatsApp
       var semLink = E.gateway === 'payt' && !(p.checkout && p.checkout[E.ciclo]);
-      var botao = semLink ? '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/5583996303933?text=' + encodeURIComponent('Quero testar o plano ' + p.nome + ' da SCALROI') + '">Falar no WhatsApp</a>'
-        : '<button class="btn" type="button" data-plano="'+esc(p.id)+'">Testar 7 dias grátis</button>';
+      var botao = '<button class="btn" type="button" data-teste="'+esc(p.id)+'">Testar ' + (p.testeDias || 7) + ' dias grátis</button>' +
+        (semLink ? '<a class="assinar-ja" target="_blank" rel="noopener" href="https://wa.me/5583996303933?text=' + encodeURIComponent('Quero assinar o plano ' + p.nome + (anual ? ' anual' : '') + ' da SCALROI') + '">Assinar pelo WhatsApp</a>'
+          : '<button class="assinar-ja" type="button" data-plano="'+esc(p.id)+'">Assinar agora</button>');
       return '<div class="plano'+(p.destaque ? ' dest' : '')+'">'+(p.destaque ? '<span class="v-sel-t">Recomendado</span>' : '')+'<h3>'+esc(p.nome)+'</h3><div class="fx">'+esc(p.faixa)+'</div>' +
         '<div class="pr"><b>'+preco+'</b><span>'+per+'</span></div><div class="cdc">'+cond+'</div>' +
         botao +
@@ -877,6 +894,8 @@ body{background:radial-gradient(1100px 620px at 88% -8%,rgba(34,217,74,.16),tran
       E.planos = j.planos || []; E.gateway = j.gateway || '';
       $('rod-pag').textContent = E.gateway === 'payt' ? 'Pagamento processado pela Payt' : 'Pagamento processado pela Pagar.me';
       pintar();
+      var qt = new URLSearchParams(location.search).get('teste');
+      if(qt !== null) abrirTeste(E.planos.some(function(p){ return p.id === qt; }) ? qt : '');
     }).catch(function(){ $('grade').innerHTML = '<div class="carregando">Não consegui carregar os planos agora. Recarregue a página.</div>'; });
   }
 
@@ -901,7 +920,61 @@ body{background:radial-gradient(1100px 620px at 88% -8%,rgba(34,217,74,.16),tran
       });
   }
 
+  // ── teste grátis: formulário → pedido na Central (nada é cobrado aqui) ──
+  var INV = ['Ainda não invisto', 'Até R$ 10 mil por mês', 'De R$ 10 mil a R$ 50 mil por mês', 'De R$ 50 mil a R$ 200 mil por mês', 'Mais de R$ 200 mil por mês'];
+  var T = { plano: '', voltar: null, enviando: false };
+  function abrirTeste(plano, quem){
+    T.plano = plano || ''; T.voltar = quem || null; T.enviando = false;
+    var p = E.planos.filter(function(x){ return x.id === T.plano; })[0];
+    $('jt-cartao').innerHTML = '<button class="jt-x" type="button" data-fechar-teste="1" aria-label="Fechar">×</button>' +
+      '<div class="tit" id="jt-tit">Teste 7 dias grátis</div><div class="sub">Sem cartão. Preencha e a SCALROI libera o seu acesso.</div>' +
+      (p ? '<div class="resumo"><span>Plano do teste</span><b>' + esc(p.nome) + '</b></div>' : '') +
+      '<form id="jt-form" novalidate><label class="lbl" for="jt-nome">Nome</label><input class="in" id="jt-nome" name="nome" autocomplete="name" maxlength="80">' +
+      '<label class="lbl" for="jt-email">E-mail</label><input class="in" id="jt-email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="120">' +
+      '<label class="lbl" for="jt-whatsapp">WhatsApp com DDD</label><input class="in" id="jt-whatsapp" name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="(00) 00000-0000">' +
+      '<label class="lbl" for="jt-inv">Quanto investe em anúncios</label><select class="in" id="jt-inv"><option value="">Prefiro não dizer</option>' + INV.map(function(i){ return '<option>' + esc(i) + '</option>'; }).join('') + '</select>' +
+      '<div class="jt-pega" aria-hidden="true"><label>Site<input id="jt-site" tabindex="-1" autocomplete="off"></label></div>' +
+      '<div class="jt-erro" id="jt-erro" role="alert"></div><button class="btn" type="submit" id="jt-ok">Pedir meu teste grátis</button></form>' +
+      '<p class="jt-leg">Ao pedir, você aceita os <a href="/termos" target="_blank" rel="noopener">Termos</a> e a <a href="/privacidade" target="_blank" rel="noopener">Privacidade</a>.</p>';
+    $('jan-teste').hidden = false; document.body.style.overflow = 'hidden';
+    $('jt-form').addEventListener('submit', enviarTeste);
+    setTimeout(function(){ var n = $('jt-nome'); if(n) n.focus(); }, 30);
+  }
+  function fecharTeste(){ $('jan-teste').hidden = true; document.body.style.overflow = ''; if(T.voltar && T.voltar.focus) T.voltar.focus(); }
+  function enviarTeste(ev){
+    ev.preventDefault();
+    if(T.enviando) return;
+    var bt = $('jt-ok'), er = $('jt-erro');
+    ['nome','email','whatsapp'].forEach(function(c){ $('jt-' + c).classList.remove('erro'); });
+    er.textContent = ''; T.enviando = true; bt.disabled = true; bt.textContent = 'Enviando…';
+    var nome = $('jt-nome').value.trim();
+    fetch('/api/teste-gratis', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: nome, email: $('jt-email').value.trim(), whatsapp: $('jt-whatsapp').value, investimento: $('jt-inv').value, site: $('jt-site').value, plano: T.plano }) })
+      .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok: r.ok, j: j }; }); })
+      .then(function(x){
+        if(!x.ok){ var e = new Error(x.j.error || 'Não consegui enviar agora. Tente de novo em instantes.'); e.campo = x.j.campo; throw e; }
+        $('jt-cartao').innerHTML = '<div class="selo-ok" aria-hidden="true">✓</div><div class="tit" id="jt-tit" tabindex="-1">Pedido recebido' + (nome ? ', ' + esc(nome.split(' ')[0]) : '') + '!</div>' +
+          '<div class="sub">A SCALROI vai liberar o seu teste e mandar o link pra criar a conta no seu WhatsApp. Os 7 dias só começam quando você criar a conta.</div><button class="btn" type="button" data-fechar-teste="1">Entendi</button>';
+        $('jt-tit').focus();
+      })
+      .catch(function(e){
+        er.textContent = e.campo || e.message.indexOf('etch') < 0 ? e.message : 'Sem conexão. Confira a internet e tente de novo.';
+        var c = e.campo && $('jt-' + e.campo); if(c){ c.classList.add('erro'); c.focus(); }
+        T.enviando = false; bt.disabled = false; bt.textContent = 'Pedir meu teste grátis';
+      });
+  }
+  document.addEventListener('keydown', function(ev){
+    if($('jan-teste').hidden) return;
+    if(ev.key === 'Escape') return fecharTeste();
+    if(ev.key !== 'Tab') return;   // o Tab fica dentro da janela
+    var f = [].slice.call($('jt-cartao').querySelectorAll('button,input:not([tabindex="-1"]),select,a[href]')); if(!f.length) return;
+    if(ev.shiftKey && document.activeElement === f[0]){ ev.preventDefault(); f[f.length - 1].focus(); }
+    else if(!ev.shiftKey && document.activeElement === f[f.length - 1]){ ev.preventDefault(); f[0].focus(); }
+  });
+
   document.addEventListener('click', function(ev){
+    if(ev.target.id === 'jan-teste' || ev.target.closest('[data-fechar-teste]')) return fecharTeste();
+    var te = ev.target.closest('[data-teste]');
+    if(te){ ev.preventDefault(); return abrirTeste(te.getAttribute('data-teste'), te); }
     var b = ev.target.closest('[data-ciclo]');
     if(b){ E.ciclo = b.getAttribute('data-ciclo'); pintar(); return; }
     var bt = ev.target.closest('[data-plano]');

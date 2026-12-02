@@ -7872,13 +7872,23 @@ try{
 }catch(e){}
 // Conta da empresa bloqueada pela TMX: para a sincronização e mostra o aviso no lugar do app
 var _bloqueadaAvisada = 0;
-function _contaBloqueada(msg){
+// O teste grátis acabou: o mesmo texto do servidor, com o caminho pra assinar
+function _textoBloqueio(el, j){
+  el.textContent = (j && j.error) || 'A conta da sua empresa está suspensa. Fale com a SCALROI pra liberar.';
+  if(j && j.codigo === 'TESTE_FIM'){
+    var a = document.createElement('a');
+    a.href = 'https://scalroi.com/#planos'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Ver os planos';
+    a.style.cssText = 'display:block;margin-top:8px;color:#4ADE80;font-weight:700';
+    el.appendChild(a);
+  }
+}
+function _contaBloqueada(j){
   if(_bloqueadaAvisada) return; _bloqueadaAvisada = 1;
   try{ if(_syncInterval) clearInterval(_syncInterval); }catch(e){}
   setTimeout(function(){
     try{
       var ls = document.getElementById('login-screen'); if(ls) ls.classList.remove('hidden');
-      var er = document.getElementById('login-error'); if(er) er.textContent = msg || 'A conta da sua empresa está suspensa. Fale com a SCALROI pra liberar.';
+      var er = document.getElementById('login-error'); if(er) _textoBloqueio(er, j);
     }catch(e){}
   }, 100);
 }
@@ -8072,7 +8082,7 @@ const SYNC_KEYS = ['tasks','sl_usuarios','sl_nichos','sl_ofertas_v2','sl_checkli
         if(resp && resp.status === 401) { try{ _sessaoExpirou(); }catch(e){} }
         if(resp && resp.status === 403){
           try{
-            if(resp.headers.get('X-TMX-Bloqueada')) _contaBloqueada();
+            if(resp.headers.get('X-TMX-Bloqueada')) resp.clone().json().then(function(j){ _contaBloqueada(j); }).catch(function(){ _contaBloqueada(); });
             else if(resp.headers.get('X-TMX-So-Olhar')){ var ag = Date.now(); if(!window._soOlharAviso || ag - window._soOlharAviso > 5000){ window._soOlharAviso = ag; _avisoTela('Suporte em modo só olhar: nada foi salvo.'); } }
           }catch(e){}
         }
@@ -23186,10 +23196,12 @@ async function renderMeuPlanoTab(){
     el.innerHTML = h; return;
   }
   var valor = p.mensal ? _mpBRL(p.mensal) + ' por mês' : (p.gratis ? 'Grátis por 30 dias' : 'Sem cobrança');
-  h = '<div style="'+cartao+';display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:flex-start">' +
+  var faltaTeste = d.testeAte ? Math.max(0, Math.ceil((d.testeAte - Date.now()) / 86400000)) : 0;
+  if(d.testeAte) valor = 'Grátis durante o teste. Depois, ' + valor;
+  h = (d.testeAte ? '<div style="'+cartao+';border-color:#16A34A;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><div><div style="font-size:15px;font-weight:800;margin-bottom:4px">Teste grátis: '+(faltaTeste === 1 ? 'falta 1 dia' : 'faltam ' + faltaTeste + ' dias')+'</div><div style="'+sub+'">Vai até '+new Date(d.testeAte).toLocaleDateString('pt-BR')+'. Pra continuar nesta conta, assine com o mesmo e-mail do teste.</div></div><a class="btn btn-primary" href="https://scalroi.com/#planos" target="_blank" rel="noopener" style="text-decoration:none">Assinar um plano</a></div>' : '') + '<div style="'+cartao+';display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:flex-start">' +
       '<div><div style="'+sub+'">Plano atual</div><div style="font-size:22px;font-weight:800;margin:2px 0">'+_escS(p.nome)+'</div><div style="'+sub+'">'+_escS(valor)+(p.faixa ? ' · '+_escS(p.faixa) : '')+'</div>' +
       (p.desc && !p.faixa ? '<div style="'+sub+';margin-top:4px">'+_escS(p.desc)+'</div>' : '') + '<div style="'+sub+';margin-top:4px">Todas as ferramentas, e nenhuma cobrança por venda.</div></div>' +
-      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+(d.status === 'ativa' ? pill('ativo', '#10B981') : pill('suspenso', '#E5484D'))+'<button class="btn btn-ghost" onclick="document.getElementById(\'mp-trocar\').scrollIntoView({behavior:\'smooth\'})">Trocar de plano</button></div></div>' +
+      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+(d.testeAte ? pill('em teste', '#16A34A') : d.status === 'ativa' ? pill('ativo', '#10B981') : pill('suspenso', '#E5484D'))+'<button class="btn btn-ghost" onclick="document.getElementById(\'mp-trocar\').scrollIntoView({behavior:\'smooth\'})">Trocar de plano</button></div></div>' +
     '<div style="'+cartao+'"><div style="font-size:15px;font-weight:800;margin-bottom:4px">Uso do plano</div><div style="'+sub+';margin-bottom:12px">O que a empresa usa agora de cada limite. Investimento: últimos 30 dias, nas contas de anúncio ligadas. Vendas: aprovadas no mês.</div>'+uso+'</div>' +
     '<div style="'+cartao+'" id="mp-trocar"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px"><div><div style="font-size:15px;font-weight:800;margin-bottom:4px">Trocar de plano</div><div style="'+sub+'">Você paga pela faixa de investimento em anúncios. Nenhum plano cobra por venda.</div></div>' +
       '<div style="display:inline-flex;gap:3px;background:var(--bg3);border-radius:10px;padding:3px">' + [['mensal','Mensal'],['anual','Anual · 2 meses grátis']].map(function(c){
@@ -30530,8 +30542,8 @@ async function tentarLogin(){
       err.textContent = m429 || 'Muitas tentativas nessa conta. Aguarde 10 minutos.';
       pwdInp.value='';
     } else if(res.status === 403){
-      var m403 = ''; try{ m403 = (await res.json()).error || ''; }catch(e){}
-      err.textContent = m403 || 'Sua conta está suspensa. Fale com a SCALROI.';
+      var j403 = null; try{ j403 = await res.json(); }catch(e){}
+      _textoBloqueio(err, j403);
       pwdInp.value='';
     } else {
       err.textContent='E-mail ou senha inválidos.';
