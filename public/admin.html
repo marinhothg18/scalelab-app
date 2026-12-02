@@ -728,6 +728,13 @@ textarea.resp{width:100%;margin-top:14px;background:rgba(255,255,255,.04);border
         '<div class="card"><h2>Cópias do banco</h2><ul class="lista">' +
           '<li><span class="ic" style="background:var(--'+(remotoOk ? 'ok' : 'serio')+'-bg)">☁️</span><span class="t">TMX: cópia diária no GitHub<small>'+(R.ligado ? 'a última foi ' + esc(ha(R.ultimo)) : 'desligada: falta GITHUB_BACKUP_TOKEN e GITHUB_BACKUP_REPO no Railway')+'</small></span><span class="st '+(remotoOk ? 'ok' : 'se')+'">'+(remotoOk ? 'em dia' : R.ligado ? 'atrasada' : 'desligada')+'</span></li>' +
           '<li><span class="ic" style="background:var(--ok-bg)">💾</span><span class="t">TMX: cópia de hora em hora no próprio servidor<small>a última foi '+esc(ha(P.tmx && P.tmx.ultimoBackup))+'</small></span><span class="st ok">ligada</span></li>' +
+          (function(){
+            // Spy: cópia diária de cada banco fora do servidor; vazio não precisa
+            var l = [P.tmx ? { nome: 'TMX', c: P.tmx.spyCopia } : null].concat(empresas().map(function(e){ return { nome: e.nome, c: e.resumo && e.resumo.spyCopia }; })).filter(function(x){ return x && x.c && x.c.tem_dados; });
+            var ruins = l.filter(function(x){ return !x.c.em || Date.now() - x.c.em > 30 * 3600000; });
+            var ok = l.length && !ruins.length;
+            return '<li><span class="ic" style="background:var(--'+(ok || !l.length ? 'ok' : 'serio')+'-bg)">🔎</span><span class="t">Ad Library: cópia diária fora do servidor<small>'+(!l.length ? 'nenhuma empresa tem dados ainda' : ruins.length ? 'sem cópia recente: ' + esc(ruins.map(function(x){ return x.nome; }).join(', ')) : esc(l.length === 1 ? '1 empresa em dia' : l.length + ' empresas em dia') + (l[0].nome === 'TMX' ? ' · a da TMX foi ' + esc(ha(l[0].c.em)) : ''))+'</small></span><span class="st '+(ok || !l.length ? 'ok">ligada' : 'se">conferir')+'</span></li>';
+          })() +
           '<li><span class="ic" style="background:var(--serio-bg)">🏢</span><span class="t">Empresas clientes: só cópia no próprio servidor<small>cada motor copia o banco dele de hora em hora; falta a cópia externa antes de crescer</small></span><span class="st se">falta a externa</span></li>' +
         '</ul></div></div>';
   }

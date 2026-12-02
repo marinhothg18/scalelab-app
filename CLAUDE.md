@@ -142,6 +142,17 @@ Regras:
   TMX dele (`/api/suporte/chamados*` no motor, que repassa com `_pedirAPortaria`; a empresa é sempre a do
   motor). A TMX responde em `/api/plataforma/chamados/:id/responder` (nota interna não vai pro cliente) e o
   cliente recebe no sininho. `test/admin-suporte.test.js`.
+- **Spy nas empresas** (02/12, pedido do Thiago): a Ad Library de toda empresa é o Spy (`spy.js`), vazio e com banco
+  próprio (`spy.sqlite` no motor); as abas antigas ficam escondidas, com os dados guardados. O motor não tem R2 nem
+  navegador: pede à portaria (`spy-info`, `spy-midia-*`, `spy-buscar`, em `criarAtendente`), um navegador por vez no
+  servidor e até 100 vídeos por empresa por dia. O arquivo do vídeo é comum, pelo hash, e toca em `/api/spy/midia` da TMX.
+  A transcrição usa a chave da AssemblyAI da empresa (⚙ Configurações › Transcrição, cifrada, nunca volta); a da TMX não
+  chega ao motor. ⚙ Configurações é da Diretoria da empresa; o roteiro da coleta é `spy-roteiro.txt`. `test/spy-empresa.test.js`.
+- **Cópia do Spy** (02/12): `copiarHoje` (spy.js) tira uma cópia por dia do `spy.sqlite` (TMX e cada empresa), depois das
+  13h, pela pasta temporária (nunca no volume), confere se abre e guarda no R2 em `spy-midia/copia/<empresa>/`: `d0` a `d6`
+  (dia da semana, domingo = 0), `m01` a `m12` (primeira do mês) e `antes`. Nenhuma rota pública entrega. Restaurar:
+  `POST /api/spy/copia/restaurar` `{vaga}` só mostra o que tem; com `confirmar:'SIM_SUBSTITUIR_SPY'` troca o banco e guarda o
+  de agora em `antes` (na TMX só o Thiago; na empresa a Diretoria). A Central mostra em Saúde › Cópias do banco.
 - **Primeiros passos** (07/11): tela `primeiros` do app, só pra Diretoria de empresa cliente. Abre sozinha só no
   primeiro login (`ppIniciar`, depois do login e do `restoreSession`) e fica no topo do menu com quantos passos faltam
   até tudo estar ligado: Meta, Utmify (opcional), checkout, produtos, contas e pixel de cada projeto, primeira venda.

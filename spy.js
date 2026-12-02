@@ -6,10 +6,12 @@
 // (AssemblyAI). O julgamento (etiquetas, cortes, família, "não modelar", sugestões, leitura do funil) é do Claude, também pelo
 // MCP. Nenhuma chamada a modelo de IA parte daqui.
 //
-// Tudo mora em spy.sqlite no DATA_DIR (nada no db.json). Anúncio, criativo, vídeo e transcrição são guardados uma vez e
-// servem a qualquer empresa no futuro; o que cada empresa acompanha (bibliotecas, nichos, regras, etiquetas, funis e
-// rodadas) leva a coluna empresa. Hoje é só a TMX (decisão do Thiago). Nada é apagado: anúncio que sai do ar ganha
-// fim_veiculacao, criativo repetido ganha mesclado_em, versão de funil e foto do dia ficam pra sempre.
+// Tudo mora em spy.sqlite no DATA_DIR (nada no db.json). Nada é apagado: anúncio que sai do ar ganha fim_veiculacao,
+// criativo repetido ganha mesclado_em, versão de funil e foto do dia ficam pra sempre.
+// Desde 02/12/2026 (decisão do Thiago) toda empresa cliente também tem o Spy. Cada uma tem o próprio spy.sqlite, no motor
+// dela, e começa vazia: nada da TMX aparece lá e nada de lá aparece na TMX. O motor não tem a chave do R2 nem abre o
+// navegador: guarda o vídeo e busca o anúncio pela portaria (comandos spy-*). A transcrição usa a chave da AssemblyAI da
+// própria empresa (a da TMX nunca chega ao motor). Só o arquivo do vídeo é comum: fica num lugar só, pelo hash dele.
 // Vídeos: Cloudflare R2 da hospedagem, pasta spy-midia/. Nunca no volume do Railway (encheu e derrubou vendas); só rodando
 // local, sem /data, vão pra pasta spy_midia.
 'use strict';
@@ -332,6 +334,28 @@ function criarNucleo(o) {
   };
   const cfgLer = k => { const r = q('SELECT v FROM spy_cfg WHERE k=?').get(k); return r ? r.v : ''; };
   const cfgGravar = (k, v) => q('INSERT INTO spy_cfg(k, v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, String(v));
+  // ── cópia de segurança do banco ──
+  const copiarPara = arq => db.exec("VACUUM INTO '" + arq.replace(/'/g, "''") + "'");
+  const temDados = () => !!q('SELECT 1 FROM spy_biblioteca LIMIT 1').get() || !!q('SELECT 1 FROM spy_nicho LIMIT 1').get();
+  // troca o conteúdo pelo da cópia, tudo ou nada. A chave da transcrição e as marcas da cópia de hoje não voltam no tempo.
+  const CFG_FICA = "('assemblyai','copia_em','copia_mes','busca_bloqueada_em')";
+  function restaurarDe(arq) {
+    db.exec("ATTACH DATABASE '" + arq.replace(/'/g, "''") + "' AS copia");
+    try {
+      const tabelas = t => db.prepare("SELECT name FROM " + t + ".sqlite_master WHERE type='table' AND name LIKE 'spy\\_%' ESCAPE '\\'").all().map(x => x.name);
+      const naCopia = new Set(tabelas('copia'));
+      tx(() => {
+        for (const t of tabelas('main')) {
+          if (!naCopia.has(t)) continue;
+          const la = new Set(db.prepare('PRAGMA copia.table_info(' + t + ')').all().map(c => c.name));
+          const cols = db.prepare('PRAGMA main.table_info(' + t + ')').all().map(c => c.name).filter(c => la.has(c)).map(c => '"' + c + '"').join(',');
+          db.exec('DELETE FROM main.' + t + (t === 'spy_cfg' ? ' WHERE k NOT IN ' + CFG_FICA : ''));
+          db.exec('INSERT OR IGNORE INTO main.' + t + '(' + cols + ') SELECT ' + cols + ' FROM copia.' + t);
+        }
+      });
+    } finally { db.exec('DETACH DATABASE copia'); }
+    db.exec("UPDATE spy_criativo SET midia_status='pendente' WHERE midia_status='baixando'; UPDATE spy_criativo SET transcricao_status=NULL WHERE transcricao_status='rodando'");
+  }
   const erroHttp = (msg, http) => { const e = new Error(msg); e.http = http || 400; return e; };
 
   // ── Nichos e regras (Configurações) ──
@@ -826,7 +850,7 @@ function criarNucleo(o) {
   }
   async function transcrever(cid, arqLocal) {
     const tr = o.transcritor && o.transcritor();
-    if (!tr) { q("UPDATE spy_criativo SET transcricao_status='aguardando', transcricao_erro=? WHERE id=?").run('Falta a chave da AssemblyAI (ASSEMBLYAI_API_KEY no Railway).', cid); return; }
+    if (!tr) { q("UPDATE spy_criativo SET transcricao_status='aguardando', transcricao_erro=? WHERE id=?").run(o.semChaveTexto || 'Falta a chave da AssemblyAI (ASSEMBLYAI_API_KEY no Railway).', cid); return; }
     const c = q('SELECT * FROM spy_criativo WHERE id=?').get(cid);
     if (!c || c.tipo !== 'video' || c.midia_status !== 'ok') return;
     // uma transcrição por vídeo (impressão digital): repetido não gasta a cota de novo
@@ -1305,7 +1329,7 @@ function criarNucleo(o) {
   }
 
   return { db, q, EMP, cfgLer, cfgGravar, nichos, salvarNicho, regras, salvarRegras, bibRow, bibPub, criarBiblioteca, mudarBiblioteca, listarBibliotecas, adsConhecidos,
-    registrarColeta, enfileirar, processar, pendentesDaBiblioteca, selecaoDeVideos, baixarDaBiblioteca, pedirVideo, regraTexto, salvarDoClaude, salvarDaTela, detalheBiblioteca, detalheCriativo, registrarFunil, funis,
+    copiarPara, temDados, restaurarDe, registrarColeta, enfileirar, processar, paraTranscrever, pendentesDaBiblioteca, selecaoDeVideos, baixarDaBiblioteca, pedirVideo, regraTexto, salvarDoClaude, salvarDaTela, detalheBiblioteca, detalheCriativo, registrarFunil, funis,
     registrarRodada, rodadas, buscar, mercado, kpis, resolver, statusDe, folhaDeQuadros, temposDosQuadros, midiasFaltando, buscarVideos, estadoBusca, dividirPorCopy, aplicarLink, fila: () => ({ fila: fila.length, rodando }), agora };
 }
 
@@ -1440,18 +1464,18 @@ function semente(N) {
 }
 
 // ══════════════════════════════════════════════
-// Ferramentas do MCP (só na TMX). A rotina das 08:40 e o chat do Claude usam o mesmo caminho.
+// Ferramentas do MCP. A rotina diária e o chat do Claude usam o mesmo caminho. Cada empresa tem as dela, no MCP dela.
 // ══════════════════════════════════════════════
 const FERRAMENTAS = [
-  { name: 'spy_ler_regras', soTmx: true,
+  { name: 'spy_ler_regras',
     description: 'Spy de anúncios: o que a rotina deve olhar. Nichos ativos com país, palavras-chave e mínimo de anúncios pra virar biblioteca, as regras de alerta, o horário da rotina, a regra dos vídeos (video_min_dias, video_min_copias, video_teto: o servidor só baixa o vídeo do criativo no ar há mais tempo ou com mais cópias, por isso mande sempre a quantidade) e as bibliotecas ouro (verificadas todo dia), com o link de cada uma na Biblioteca de Anúncios. Devolve JSON.',
     inputSchema: { type: 'object', properties: {} } },
-  { name: 'spy_listar_bibliotecas', soTmx: true,
+  { name: 'spy_listar_bibliotecas',
     description: 'Spy: as bibliotecas cadastradas (página, domínio ou palavra) com status, ouro, nicho, anúncios ativos, última coleta, o link pra abrir no Chrome e os ad_archive_id já conhecidos (no ar). Use antes de coletar: mande o anúncio inteiro só dos ids novos. Devolve JSON.',
     inputSchema: { type: 'object', properties: {
       nicho_id: { type: 'string' }, ouro: { type: 'boolean', description: 'true: só as ouro' },
       status: { type: 'string', enum: ['na_fila', 'coletada', 'erro', 'sugerida', 'ignorada'] } } } },
-  { name: 'spy_salvar_biblioteca', soTmx: true,
+  { name: 'spy_salvar_biblioteca',
     description: 'Spy: cadastra uma biblioteca (pelo link da Biblioteca de Anúncios, ou tipo + referencia + pais) ou muda uma existente (com id): nome, nicho, ouro, status. Se a mesma já existe (tipo + referência + país), devolve a existente. Devolve JSON.',
     inputSchema: { type: 'object', properties: {
       id: { type: 'string', description: 'Para mudar uma existente' },
@@ -1459,12 +1483,12 @@ const FERRAMENTAS = [
       tipo: { type: 'string', enum: ['pagina', 'dominio', 'palavra'] }, referencia: { type: 'string', description: 'Id da página, domínio ou palavra' },
       pais: { type: 'string', description: 'Padrão BR' }, nome: { type: 'string' }, nicho_id: { type: 'string', description: 'Vazio = A definir' },
       ouro: { type: 'boolean', description: 'Ouro = coletada todo dia' }, status: { type: 'string', enum: ['na_fila', 'sugerida', 'ignorada'] } } } },
-  { name: 'spy_salvar_nicho', soTmx: true,
+  { name: 'spy_salvar_nicho',
     description: 'Spy: cria ou muda um nicho (com id, ou pelo nome): nome, país, palavras-chave (substitui a lista), mínimo de anúncios pra virar biblioteca, ativo. Devolve JSON.',
     inputSchema: { type: 'object', properties: {
       id: { type: 'string' }, nome: { type: 'string' }, pais: { type: 'string' }, ativo: { type: 'boolean' },
       min_anuncios: { type: 'number' }, palavras: { type: 'array', items: { type: 'string' } } } } },
-  { name: 'spy_salvar_regras', soTmx: true,
+  { name: 'spy_salvar_regras',
     description: 'Spy: muda as regras de alerta, o horário da rotina e a regra dos vídeos (o que o servidor baixa pro acervo). Devolve JSON com as regras.',
     inputSchema: { type: 'object', properties: {
       video_min_dias: { type: 'number', description: 'Baixa o vídeo do criativo no ar há esse tanto de dias ou mais (0 = todos). Padrão 7' },
@@ -1473,7 +1497,7 @@ const FERRAMENTAS = [
       avisar_criativo_novo_em_ouro: { type: 'boolean' }, biblioteca_nova_min_anuncios: { type: 'number' },
       multiplicador_escala: { type: 'number', description: 'Avisa quando os anúncios de um criativo multiplicam por isso em 7 dias' },
       horario_rotina: { type: 'string', description: 'HH:MM, horário de Fortaleza' } } } },
-  { name: 'spy_registrar_coleta', soTmx: true,
+  { name: 'spy_registrar_coleta',
     description: 'Spy: grava o que você leu na Biblioteca de Anúncios de UMA biblioteca, num dia. O servidor grava ou atualiza os anúncios, marca como fora do ar os que sumiram (só se a lista estiver completa), tira a foto do dia e devolve o resumo (novos, parados, escalando). Mande em anuncios o anúncio inteiro dos ids novos (os já conhecidos podem ir só em ativos_ids). Não precisa do link do vídeo: o servidor busca sozinho, pelo id de cada anúncio, baixa, junta os vídeos iguais num criativo só e transcreve. Idempotente: repetir no mesmo dia refaz a foto do dia. Devolve JSON.',
     inputSchema: { type: 'object', properties: {
       biblioteca_id: { type: 'string' },
@@ -1487,7 +1511,7 @@ const FERRAMENTAS = [
         plataformas: { type: 'array', items: { type: 'string' } }, quantidade: { type: 'number', description: '"N anúncios usam esse criativo e texto"; padrão 1' },
         midia: { type: 'object', properties: { tipo: { type: 'string', enum: ['video', 'imagem', 'carrossel', 'texto'] }, url_video: { type: 'string' }, url_imagem: { type: 'string' }, url_capa: { type: 'string' } } } },
         required: ['ad_archive_id'] } } }, required: ['biblioteca_id'] } },
-  { name: 'spy_listar_criativos', soTmx: true,
+  { name: 'spy_listar_criativos',
     description: 'Spy: os criativos de uma biblioteca (vídeos iguais contam uma vez), com status (novo, escalando, estavel, parou), anúncios ativos, dias no ar, família, etiquetas, se já tem vídeo e transcrição. Com transcricao:true traz as falas com o tempo, pra você etiquetar e cortar. Devolve JSON.',
     inputSchema: { type: 'object', properties: {
       biblioteca_id: { type: 'string' }, status: { type: 'string', enum: ['novo', 'escalando', 'estavel', 'parou'] },
@@ -1495,18 +1519,18 @@ const FERRAMENTAS = [
       sem_formato: { type: 'boolean', description: 'true: só os que já têm o vídeo (ou a imagem) guardado e ainda não têm formato. Veja cada um com spy_ver_criativo' },
       transcricao: { type: 'boolean' },
       limite: { type: 'number', description: 'Padrão 50' } }, required: ['biblioteca_id'] } },
-  { name: 'spy_ver_criativo', soTmx: true,
+  { name: 'spy_ver_criativo',
     description: 'Spy: mostra UM criativo pra você classificar o formato: uma imagem com 8 quadros do vídeo (da esquerda pra direita, de cima pra baixo, com os segundos de cada um no texto), a fala com o tempo, a copy e as etiquetas que ele já tem. Olhe os quadros e a fala e grave o formato com spy_salvar_criativo (campo formato). Formato aceita só: ' + SpyLink.FORMATOS.join(', ') + '. Criativo sem vídeo guardado volta sem imagem (peça com spy_processar_midia).',
     inputSchema: { type: 'object', properties: { criativo_id: { type: 'string' } }, required: ['criativo_id'] } },
-  { name: 'spy_processar_midia', soTmx: true,
+  { name: 'spy_processar_midia',
     description: 'Spy: AÇÃO NO SERVIDOR. Baixa, junta e transcreve os criativos pedidos, mesmo os abaixo da regra dos vídeos (a coleta já baixa sozinha os que cumprem a regra; use pra quem ficou com erro, aguardando, ou um específico que o Thiago pediu). Espera até uns 100 segundos e devolve o status e a transcrição de cada um. Devolve JSON.',
     inputSchema: { type: 'object', properties: { criativo_ids: { type: 'array', items: { type: 'string' }, description: 'Até 20' } }, required: ['criativo_ids'] } },
-  { name: 'spy_sugerir_biblioteca', soTmx: true,
+  { name: 'spy_sugerir_biblioteca',
     description: 'Spy: cria uma biblioteca com status "sugerida" (aparece pro Thiago aceitar ou ignorar). Use pra anunciante achado por palavra-chave que passou do mínimo do nicho e ainda não está cadastrado. Não duplica. Devolve JSON.',
     inputSchema: { type: 'object', properties: {
       nicho_id: { type: 'string' }, tipo: { type: 'string', enum: ['pagina', 'dominio', 'palavra'] }, referencia: { type: 'string' }, nome: { type: 'string' },
       motivo: { type: 'string' }, ads_ativos: { type: 'number' }, pais: { type: 'string' } }, required: ['tipo', 'referencia', 'nome'] } },
-  { name: 'spy_salvar_criativo', soTmx: true,
+  { name: 'spy_salvar_criativo',
     description: 'Spy: grava o que você estudou de um criativo: etiquetas, os cortes de gancho, corpo e CTA, a família e o "não modelar". Nunca passa por cima do que alguém da equipe corrigiu na tela (volta em protegidas). Ângulo aceita só: ' + SpyLink.ANGULOS.join(', ') + '. Formato aceita só: ' + SpyLink.FORMATOS.join(', ') + '. Devolve JSON.',
     inputSchema: { type: 'object', properties: {
       criativo_id: { type: 'string' },
@@ -1516,7 +1540,7 @@ const FERRAMENTAS = [
         items: { type: 'object', properties: { parte: { type: 'string' }, inicio_s: { type: 'number' }, fim_s: { type: 'number' } } } },
       familia: { type: 'string', description: 'Nome da família (mesmo corpo, ganchos diferentes); cria se não existir' },
       nao_modelar: { type: 'boolean' }, motivo: { type: 'string' } }, required: ['criativo_id'] } },
-  { name: 'spy_registrar_funil', soTmx: true,
+  { name: 'spy_registrar_funil',
     description: 'Spy: grava a foto do dia da página de destino de um concorrente (você abre no Chrome e lê). O servidor guarda a versão e devolve o que mudou desde a anterior. campos: ' + CAMPOS_FUNIL.join(', ') + '. Idempotente por domínio + dia. Devolve JSON.',
     inputSchema: { type: 'object', properties: {
       dominio: { type: 'string' }, url: { type: 'string', description: 'Endereço final, depois dos redirecionamentos' }, biblioteca_id: { type: 'string' },
@@ -1524,7 +1548,7 @@ const FERRAMENTAS = [
       campos: { type: 'object', properties: Object.fromEntries(CAMPOS_FUNIL.map(k => [k, { type: 'string' }])) },
       texto: { type: 'string', description: 'O texto da página' }, leitura: { type: 'string', description: 'Sua leitura curta da mudança' },
       fora_do_ar: { type: 'boolean' } }, required: ['dominio'] } },
-  { name: 'spy_registrar_rodada', soTmx: true,
+  { name: 'spy_registrar_rodada',
     description: 'Spy: grava o resumo da rotina do dia (números, resumo e erros) e manda os alertas pro Thiago no app. Devolve JSON.',
     inputSchema: { type: 'object', properties: {
       iniciada_em: { type: 'string' }, terminada_em: { type: 'string' },
@@ -1534,29 +1558,250 @@ const FERRAMENTAS = [
       erros: { type: 'array', items: { type: 'string' } } } } }
 ];
 
+// ══════════════════════════════════════════════
+// O Spy nas empresas clientes (02/12/2026, pedido do Thiago: quem compra já entra no sistema novo)
+// ══════════════════════════════════════════════
+// Nos textos das ferramentas, o que cita o Thiago vira a Diretoria da empresa.
+function ferramentasDaEmpresa() {
+  const limpo = s => s.replace(/pro Thiago aceitar/g, 'pra Diretoria aceitar').replace(/que o Thiago pediu/g, 'que alguém da equipe pediu')
+    .replace(/manda os alertas pro Thiago/g, 'manda os alertas pra Diretoria').replace(/pro Thiago olhar/g, 'pra equipe olhar').replace(/horário de Fortaleza/g, 'horário de Brasília');
+  const anda = x => typeof x === 'string' ? limpo(x) : Array.isArray(x) ? x.map(anda) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, anda(v)])) : x;
+  return FERRAMENTAS.map(anda);
+}
+// Um navegador por vez no servidor inteiro: quem pede espera a vez (TMX e empresas na mesma fila).
+function umPorVez(nav) {
+  if (!nav) return null;
+  let vez = Promise.resolve();
+  return { disponivel: () => nav.disponivel(), aberto: () => !!(nav.aberto && nav.aberto()),
+    buscar(ids, aoAchar, extra) {
+      const p = vez.then(() => nav.buscar(ids, aoAchar, extra));
+      vez = p.catch(() => {});
+      return p;
+    } };
+}
+// v/ e i/ = vídeo, imagem e capa, pelo hash do arquivo; q/ = folha de quadros do vídeo que tem aquele hash
+const RE_CHAVE_MIDIA = /^(?:[vi]\/([a-f0-9]{64})\.(?:mp4|jpg|png|webp)|q\/[a-f0-9]{64}-(?:8|img)\.jpg)$/;
+const pastaDaEmpresa = emp => path.join(require('os').tmpdir(), 'spy-emp-' + emp);
+const LOTE_BUSCA = 8, VIDEOS_POR_DIA = 100;
+// ── Cópia de segurança do banco do Spy (02/12/2026, pedido do Thiago) ──
+// Fora do servidor, no mesmo armazenamento dos vídeos, em copia/<empresa>/: uma por dia da semana (d0 a d6), a primeira
+// de cada mês (m01 a m12) e a "antes" (tirada antes de restaurar). A rota pública dos vídeos só entrega v/ e i/.
+const RE_VAGA = /^(?:d[0-6]|m(?:0[1-9]|1[0-2])|antes)$/;
+const COPIA_MAX = 90 * 1024 * 1024;
+const chaveCopia = (emp, vaga) => 'copia/' + emp + '/' + vaga + '.sqlite.gz';
+const ehGzip = b => b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
+// uma por dia, depois da coleta da manhã; a primeira de todas sai logo
+const horaDeCopiar = (agora, em) => !em || (diaBR(agora) !== diaBR(em) && (new Date(agora - 3 * 3600000).getUTCHours() >= 13 || agora - em > 26 * 3600000));
+async function guardarCopia(midia, emp, vaga, buf) {
+  if (!ehGzip(buf) || buf.length > COPIA_MAX) throw new Error('o arquivo da cópia não serve (' + Math.round(buf.length / 1048576) + ' MB)');
+  const chave = chaveCopia(emp, vaga);
+  await midia.guardar(chave, buf);
+  const volta = await midia.buffer(chave);
+  if (!volta || sha256(volta) !== sha256(buf)) throw new Error('a cópia não voltou igual do armazenamento');
+}
+// ── Lado da portaria: o que o motor de uma empresa pode pedir. Quem é a empresa vem do canal, nunca do pedido. ──
+function criarAtendente({ midia, buscador, agora }) {
+  const usoDoDia = new Map();   // empresa → { dia, n }: uma empresa não pode ocupar o navegador o dia todo
+  return async function atender(empresa, cmd, p) {
+    if (!/^[a-z][a-z0-9]{5,15}$/.test(String(empresa))) return { ok: false, erro: 'Empresa inválida.' };
+    if (cmd === 'spy-info') return { ok: true, midia: midia ? midia.nome : 'nenhum', buscador: !!(buscador && buscador.disponivel()) };
+    if (cmd === 'spy-midia-existe' || cmd === 'spy-midia-guardar' || cmd === 'spy-midia-ler') {
+      if (!midia) return { ok: false, erro: 'O armazenamento dos vídeos não está ligado.' };
+      const chave = String(p.chave || ''), m = RE_CHAVE_MIDIA.exec(chave);
+      if (!m) return { ok: false, erro: 'Endereço de mídia inválido.' };
+      if (cmd === 'spy-midia-existe') return { ok: true, existe: await midia.existe(chave) };
+      const pasta = pastaDaEmpresa(empresa);
+      if (cmd === 'spy-midia-ler') {
+        const buf = await midia.buffer(chave);
+        if (!buf) return { ok: true, arq: '' };
+        fs.mkdirSync(pasta, { recursive: true });
+        const arq = path.join(pasta, novoId('l') + '.bin');
+        fs.writeFileSync(arq, buf);
+        return { ok: true, arq };
+      }
+      // só lê arquivo da pasta temporária daquela empresa, e o conteúdo tem de bater com o nome
+      const arq = path.resolve(String(p.arq || ''));
+      if (path.dirname(arq) !== path.resolve(pasta) || !fs.existsSync(arq) || !fs.lstatSync(arq).isFile()) return { ok: false, erro: 'Arquivo inválido.' };
+      const buf = fs.readFileSync(arq);
+      if (m[1] && sha256(buf) !== m[1]) return { ok: false, erro: 'O arquivo não bate com o endereço.' };
+      // folha de quadros não é pelo hash dela: a que já existe nunca é trocada
+      if (!(await midia.existe(chave))) await midia.guardar(chave, buf);
+      return { ok: true };
+    }
+    if (cmd === 'spy-copia-guardar' || cmd === 'spy-copia-ler' || cmd === 'spy-copia-existe') {
+      if (!midia) return { ok: false, erro: 'O armazenamento não está ligado.' };
+      const vaga = String(p.vaga || '');
+      if (!RE_VAGA.test(vaga)) return { ok: false, erro: 'Cópia inválida.' };
+      const chave = chaveCopia(empresa, vaga), pasta = pastaDaEmpresa(empresa);   // a empresa vem do canal: só alcança as dela
+      if (cmd === 'spy-copia-existe') return { ok: true, existe: await midia.existe(chave) };
+      if (cmd === 'spy-copia-ler') {
+        const buf = await midia.buffer(chave);
+        if (!buf) return { ok: true, arq: '' };
+        fs.mkdirSync(pasta, { recursive: true });
+        const arq = path.join(pasta, novoId('c') + '.bin');
+        fs.writeFileSync(arq, buf);
+        return { ok: true, arq };
+      }
+      const arq = path.resolve(String(p.arq || ''));
+      if (path.dirname(arq) !== path.resolve(pasta) || !fs.existsSync(arq) || !fs.lstatSync(arq).isFile() || fs.statSync(arq).size > COPIA_MAX) return { ok: false, erro: 'Arquivo inválido.' };
+      try { await guardarCopia(midia, empresa, vaga, fs.readFileSync(arq)); } catch (e) { return { ok: false, erro: e.message }; }
+      return { ok: true };
+    }
+    if (cmd === 'spy-buscar') {
+      if (!buscador || !buscador.disponivel()) return { ok: false, erro: 'O navegador do servidor não está instalado.' };
+      const ids = (Array.isArray(p.ids) ? p.ids : []).map(x => String(x).replace(/\D/g, '')).filter(Boolean).slice(0, LOTE_BUSCA);
+      if (!ids.length) return { ok: false, erro: 'Nenhum anúncio.' };
+      const hoje = diaBR(agora()), u = usoDoDia.get(empresa);
+      const uso = u && u.dia === hoje ? u : { dia: hoje, n: 0 };
+      if (uso.n + ids.length > VIDEOS_POR_DIA) return { ok: true, limite: true, achados: [], erro: 'Limite de ' + VIDEOS_POR_DIA + ' vídeos buscados por dia. O resto entra na próxima coleta, amanhã.' };
+      uso.n += ids.length; usoDoDia.set(empresa, uso);
+      const achados = [];
+      const r = await buscador.buscar(ids, (id, res) => { achados.push({ id, r: res }); }, { pais: /^[A-Z]{2}$/.test(String(p.pais || '')) ? p.pais : 'BR' });
+      return { ok: true, achados, bloqueado: !!r.bloqueado, erro: r.erro || '' };
+    }
+    return { ok: false, erro: 'Pedido desconhecido.' };
+  };
+}
+// ── Lado do motor: o armazenamento e o navegador da plataforma, pelo canal interno. O arquivo passa pela pasta temporária. ──
+function viaPortaria(pedir) {
+  const emp = process.env.TMX_EMPRESA || '';
+  const pasta = pastaDaEmpresa(emp);
+  try { fs.rmSync(pasta, { recursive: true, force: true }); } catch (e) {}
+  let info = { midia: 'nenhum', buscador: true, em: 0 };
+  async function conferir() {
+    if (Date.now() - info.em < 60000) return info;
+    const r = await pedir('spy-info', {}, 8000);
+    if (r && r.ok) info = { midia: r.midia, buscador: r.buscador, em: Date.now() };
+    return info;
+  }
+  const exigir = r => { if (!r || !r.ok) throw new Error((r && r.erro) || 'a plataforma não respondeu'); return r; };
+  const midia = {
+    nome: 'plataforma',
+    async existe(chave) { return !!exigir(await pedir('spy-midia-existe', { chave }, 60000)).existe; },
+    async guardar(chave, origem) {
+      fs.mkdirSync(pasta, { recursive: true });
+      const arq = path.join(pasta, novoId('g') + '.bin');
+      try {
+        if (Buffer.isBuffer(origem)) fs.writeFileSync(arq, origem); else fs.copyFileSync(origem, arq);
+        exigir(await pedir('spy-midia-guardar', { chave, arq }, 180000));
+      } finally { try { fs.unlinkSync(arq); } catch (e) {} }
+    },
+    async buffer(chave) {
+      const r = exigir(await pedir('spy-midia-ler', { chave }, 180000));
+      if (!r.arq || path.dirname(path.resolve(r.arq)) !== path.resolve(pasta)) return null;
+      try { return fs.readFileSync(r.arq); } finally { try { fs.unlinkSync(r.arq); } catch (e) {} }
+    }
+  };
+  const copia = {
+    async existe(vaga) { return !!exigir(await pedir('spy-copia-existe', { vaga }, 60000)).existe; },
+    async guardar(vaga, buf) {
+      fs.mkdirSync(pasta, { recursive: true });
+      const arq = path.join(pasta, novoId('k') + '.bin');
+      try { fs.writeFileSync(arq, buf); exigir(await pedir('spy-copia-guardar', { vaga, arq }, 300000)); } finally { try { fs.unlinkSync(arq); } catch (e) {} }
+    },
+    async ler(vaga) {
+      const r = exigir(await pedir('spy-copia-ler', { vaga }, 180000));
+      if (!r.arq || path.dirname(path.resolve(r.arq)) !== path.resolve(pasta)) return null;
+      try { return fs.readFileSync(r.arq); } finally { try { fs.unlinkSync(r.arq); } catch (e) {} }
+    }
+  };
+  // a busca vai em lotes pequenos, pra várias empresas dividirem o navegador
+  const buscador = {
+    disponivel: () => info.buscador,
+    async buscar(ids, aoAchar, extra) {
+      const res = { tentados: 0, achados: 0, erros: 0, bloqueado: false, erro: '' };
+      for (let i = 0; i < ids.length; i += LOTE_BUSCA) {
+        const r = await pedir('spy-buscar', { ids: ids.slice(i, i + LOTE_BUSCA), pais: (extra && extra.pais) || 'BR' }, 60 * 60000);
+        if (!r || !r.ok) { res.erro = (r && r.erro) || 'a plataforma não respondeu'; break; }
+        for (const x of r.achados || []) {
+          res.tentados++;
+          if (x.r && (x.r.video || x.r.imagem)) res.achados++; else res.erros++;
+          try { await aoAchar(x.id, x.r || {}); } catch (e) {}
+        }
+        if (r.bloqueado) res.bloqueado = true;
+        if (r.erro) res.erro = r.erro;
+        if (r.bloqueado || r.limite || r.erro) break;
+      }
+      return res;
+    }
+  };
+  return { midia, buscador, copia, conferir, estado: () => info };
+}
+// O roteiro que a empresa cola numa tarefa agendada do Claude (Claude in Chrome). É a rotina que o Thiago usa, sem o que é dele.
+const ROTEIRO_EMPRESA = fs.readFileSync(path.join(__dirname, 'spy-roteiro.txt'), 'utf8');
+
 module.exports = function montarSpy(d) {
   const { app, authUsuario, SOU_TMX, DATA_DIR, hosp } = d;
   const ferramentasMcp = FERRAMENTAS;
-  if (!SOU_TMX) {
-    // numa empresa o Spy não existe (decisão do Thiago em 18/11); a Ad Library antiga continua como era
-    app.all(/^\/api\/spy\/(painel|bibliotecas|criativos|midia|funis|busca|mercado|config|nichos|regras)(\/|$)/, (req, res) => res.status(404).json({ error: 'O Spy de anúncios fica só na TMX.' }));
-    return { ferramentasMcp, mcp: async () => { throw new Error('O Spy de anúncios fica só na TMX.'); } };
-  }
   const agora = d.agora || (() => Date.now());
   const ehDono = d.ehDono || (() => false);
-  const usaR2 = !!(hosp && hosp.ligada && hosp.ligada() && hosp.midiaGuardar) && process.env.SPY_MIDIA !== 'disco';
-  // nunca no volume do Railway: sem o R2 em produção, o vídeo espera o armazenamento ser ligado
-  const midia = usaR2 ? midiaR2(hosp) : (fs.existsSync('/data') ? null : midiaDisco(path.join(DATA_DIR, 'spy_midia')));
-  // o navegador que busca o vídeo pelo id do anúncio (SPY_BUSCADOR=desligado tira; nos testes entra um de mentira)
-  const buscador = d.buscador !== undefined ? d.buscador : (process.env.SPY_BUSCADOR === 'desligado' ? null : require('./spy-navegador')());
-  const N = criarNucleo({ dir: DATA_DIR, agora, midia, empresa: 'tmx', buscador,
-    baixarQualquer: !!so_teste('SPY_MIDIA_LIVRE_TESTE'),
-    transcritor: () => process.env.ASSEMBLYAI_API_KEY ? transcritorAssembly(process.env.ASSEMBLYAI_API_KEY, so_teste('ASSEMBLYAI_BASE_TESTE') || 'https://api.assemblyai.com') : null });
-  console.log('[SPY] pronto · vídeos em ' + (midia ? midia.nome : 'NENHUM (R2 desligado)') + ' · ffmpeg ' + (FFMPEG ? 'ok' : 'FALTANDO') + ' · AssemblyAI ' + (process.env.ASSEMBLYAI_API_KEY ? 'ok' : 'sem chave'));
-  try { const n = semente(N); if (n) console.log('[SPY] base inicial: ' + n + ' bibliotecas e os nichos.'); } catch (e) { console.error('[SPY] base inicial falhou:', e.message); }
-  try { const n = N.dividirPorCopy(); if (n) console.log('[SPY] ' + n + ' anúncios que estavam juntos só pela copy viraram criativos próprios.'); } catch (e) { console.error('[SPY] divisão por copy falhou:', e.message); }
+  const ASSEMBLY = so_teste('ASSEMBLYAI_BASE_TESTE') || 'https://api.assemblyai.com';
+  let midia, buscador, N, portaria = null, chaveTranscricao;
+  if (SOU_TMX) {
+    const usaR2 = !!(hosp && hosp.ligada && hosp.ligada() && hosp.midiaGuardar) && process.env.SPY_MIDIA !== 'disco';
+    // nunca no volume do Railway: sem o R2 em produção, o vídeo espera o armazenamento ser ligado
+    midia = usaR2 ? midiaR2(hosp) : (fs.existsSync('/data') ? null : midiaDisco(path.join(DATA_DIR, 'spy_midia')));
+    // o navegador que busca o vídeo pelo id do anúncio (SPY_BUSCADOR=desligado tira; nos testes entra um de mentira)
+    const nav = d.buscador !== undefined ? d.buscador : (process.env.SPY_BUSCADOR === 'desligado' ? null : require('./spy-navegador')());
+    buscador = umPorVez(nav);   // um navegador por vez no servidor inteiro: a TMX e as empresas esperam a vez
+    chaveTranscricao = () => process.env.ASSEMBLYAI_API_KEY || '';
+    N = criarNucleo({ dir: DATA_DIR, agora, midia, empresa: 'tmx', buscador, baixarQualquer: !!so_teste('SPY_MIDIA_LIVRE_TESTE'),
+      transcritor: () => chaveTranscricao() ? transcritorAssembly(chaveTranscricao(), ASSEMBLY) : null });
+    console.log('[SPY] pronto · vídeos em ' + (midia ? midia.nome : 'NENHUM (R2 desligado)') + ' · ffmpeg ' + (FFMPEG ? 'ok' : 'FALTANDO') + ' · AssemblyAI ' + (chaveTranscricao() ? 'ok' : 'sem chave'));
+    try { const n = semente(N); if (n) console.log('[SPY] base inicial: ' + n + ' bibliotecas e os nichos.'); } catch (e) { console.error('[SPY] base inicial falhou:', e.message); }
+    try { const n = N.dividirPorCopy(); if (n) console.log('[SPY] ' + n + ' anúncios que estavam juntos só pela copy viraram criativos próprios.'); } catch (e) { console.error('[SPY] divisão por copy falhou:', e.message); }
+  } else {
+    portaria = viaPortaria(d.pedirAPortaria);
+    midia = portaria.midia; buscador = portaria.buscador;
+    // a chave fica cifrada no banco do Spy da empresa; ninguém lê de volta
+    chaveTranscricao = () => { try { const x = json(N.cfgLer('assemblyai')); return x ? d.decifrar('spy-assemblyai', x).chave : ''; } catch (e) { return ''; } };
+    N = criarNucleo({ dir: DATA_DIR, agora, midia, empresa: d.empresa, buscador, baixarQualquer: !!so_teste('SPY_MIDIA_LIVRE_TESTE'),
+      semChaveTexto: 'Falta a chave da AssemblyAI. A Diretoria cadastra em ⚙ Configurações › Transcrição.',
+      transcritor: () => { const ch = chaveTranscricao(); return ch ? transcritorAssembly(ch, ASSEMBLY) : null; } });
+  }
 
-  const config = () => ({ assemblyai: !!process.env.ASSEMBLYAI_API_KEY, ffmpeg: !!FFMPEG, midia: midia ? midia.nome : 'nenhum', fila: N.fila(), busca: N.estadoBusca() });
+  // ══ Cópia de segurança: uma por dia fora do servidor (na TMX direto no armazenamento; numa empresa, pela portaria) ══
+  const armazem = portaria ? portaria.copia : (midia ? {
+    existe: v => midia.existe(chaveCopia('tmx', v)), guardar: (v, buf) => guardarCopia(midia, 'tmx', v, buf), ler: v => midia.buffer(chaveCopia('tmx', v)) } : null);
+  const zlib = require('zlib'), { promisify } = require('util');
+  let copiando = false, copiaErro = '';
+  const arqTmp = () => path.join(require('os').tmpdir(), novoId('spycopia') + '.sqlite');   // nunca no volume
+  // tira a cópia do banco, confere se ela abre e devolve compactada
+  async function tirarCopia() {
+    const arq = arqTmp();
+    try { N.copiarPara(arq); const r = lerCopia(arq); if (!r.ok) throw new Error('a cópia não abriu'); return await promisify(zlib.gzip)(fs.readFileSync(arq)); }
+    finally { try { fs.unlinkSync(arq); } catch (e) {} }
+  }
+  function lerCopia(arq) {
+    const { DatabaseSync } = require('node:sqlite');
+    const b = new DatabaseSync(arq, { readOnly: true });
+    try {
+      const n = t => b.prepare('SELECT COUNT(*) n FROM ' + t).get().n;
+      const fim = b.prepare('SELECT MAX(recebida_em) m FROM spy_coleta').get().m;
+      return { ok: b.prepare('PRAGMA quick_check').get().quick_check === 'ok', bibliotecas: n('spy_biblioteca'), criativos: n('spy_criativo'), anuncios: n('spy_anuncio'), ultima_coleta_em: fim || null };
+    } finally { b.close(); }
+  }
+  async function copiarHoje() {
+    const t = agora();
+    if (copiando || !horaDeCopiar(t, Number(N.cfgLer('copia_em')) || 0) || !N.temDados()) return;
+    copiando = true;
+    try {
+      if (!armazem) throw new Error('o armazenamento fora do servidor não está ligado');
+      const buf = await tirarCopia(), dia = diaBR(t), mes = dia.slice(0, 7), vagaMes = 'm' + mes.slice(5), marca = N.cfgLer('copia_mes');
+      await armazem.guardar('d' + new Date(dia + 'T12:00:00Z').getUTCDay(), buf);
+      // banco sem marca é banco novo (ou recomeçado): não passa por cima da cópia de mês que já existe
+      if (marca !== mes) { if (marca || !(await armazem.existe(vagaMes))) await armazem.guardar(vagaMes, buf); N.cfgGravar('copia_mes', mes); }
+      N.cfgGravar('copia_em', t); copiaErro = '';
+      console.log('[SPY] cópia de segurança guardada · ' + (buf.length / 1048576).toFixed(1) + ' MB');
+    } catch (e) { copiaErro = e.message; console.error('[SPY] cópia de segurança falhou:', e.message); }
+    finally { copiando = false; }
+  }
+  const msTeste = Number(so_teste('SPY_COPIA_MS_TESTE')) || 0;
+  setTimeout(copiarHoje, msTeste || (4 * 60000 + Math.random() * (SOU_TMX ? 0 : 20 * 60000))).unref();
+  setInterval(copiarHoje, msTeste || 3600000).unref();
+  const estadoCopia = () => ({ em: Number(N.cfgLer('copia_em')) || null, erro: copiaErro, tem_dados: N.temDados() });
+
+  const config = () => ({ assemblyai: !!chaveTranscricao(), ffmpeg: !!FFMPEG, midia: portaria ? portaria.estado().midia : (midia ? midia.nome : 'nenhum'), fila: N.fila(), busca: N.estadoBusca() });
   // depois de cada coleta: só o que cumpre a regra dos vídeos (até o teto) é baixado ou buscado no Facebook
   function aposColeta(bibId) {
     if (!midia) { const t = N.pendentesDaBiblioteca(bibId); if (t.length) N.enfileirar(t); return { na_fila: t.length, a_buscar: 0, abaixo_da_regra: N.selecaoDeVideos(bibId).abaixo_da_regra, esperando: 0 }; }
@@ -1564,12 +1809,16 @@ module.exports = function montarSpy(d) {
   }
   const quem = req => (req.user && req.user.nome) || '';
   const resp = (res, fn) => { try { res.json(Object.assign({ ok: true }, fn())); } catch (e) { res.status(e.http || 400).json({ error: e.message }); } };
-  // ⚙ Configurações (nichos, regras e rotina): só a conta do Thiago (decisão dele em 18/11). O MCP continua podendo: o token é dele.
-  const soDono = (req, res, next) => authUsuario(req, res, () => ehDono(req) ? next() : res.status(403).json({ error: 'As configurações do Spy são só da conta do Thiago.' }));
+  // ⚙ Configurações (nichos, regras e rotina): na TMX, só a conta do Thiago (decisão dele em 18/11); numa empresa, a
+  // Diretoria dela. O MCP continua podendo: quem gera o token é a mesma pessoa.
+  const soDono = (req, res, next) => authUsuario(req, res, () => ehDono(req) ? next()
+    : res.status(403).json({ error: SOU_TMX ? 'As configurações do Spy são só da conta do Thiago.' : 'As configurações do Spy são só da Diretoria.' }));
 
-  // ══ Rotas da tela (toda a equipe da TMX) ══
-  app.get('/api/spy/painel', authUsuario, (req, res) => resp(res, () => ({ config: config(), dono: !!ehDono(req), nichos: N.nichos(),
-    bibliotecas: N.listarBibliotecas(), kpis: N.kpis() })));
+  // ══ Rotas da tela (toda a equipe) ══
+  app.get('/api/spy/painel', authUsuario, async (req, res) => {
+    if (portaria) await portaria.conferir();
+    resp(res, () => ({ config: config(), dono: !!ehDono(req), nichos: N.nichos(), bibliotecas: N.listarBibliotecas(), kpis: N.kpis() }));
+  });
   app.post('/api/spy/bibliotecas', authUsuario, (req, res) => resp(res, () => {
     const c = req.body || {};
     const r = N.criarBiblioteca({ link: c.link, nome: c.nome, nicho_id: c.nicho_id, ouro: c.ouro !== false }, quem(req));
@@ -1611,13 +1860,62 @@ module.exports = function montarSpy(d) {
   }));
   app.get('/api/spy/busca', authUsuario, (req, res) => resp(res, () => N.buscar({ texto: req.query.q, parte: req.query.parte, incluir_parados: req.query.parados === '1' })));
   app.get('/api/spy/mercado', authUsuario, (req, res) => resp(res, () => N.mercado({ dim: req.query.dim, nicho_id: req.query.nicho || '', valor: String(req.query.valor || '') })));
-  // ══ Configurações: só o Thiago ══
-  app.get('/api/spy/config', soDono, (req, res) => resp(res, () => ({ nichos: N.nichos(), regras: N.regras(), rodadas: N.rodadas(30),
-    sugeridas: N.listarBibliotecas({ status: 'sugerida' }), ouro: N.listarBibliotecas({ ouro: true }).length })));
+  // ══ Configurações: na TMX só o Thiago; na empresa a Diretoria ══
+  app.get('/api/spy/config', soDono, (req, res) => resp(res, () => Object.assign({ nichos: N.nichos(), regras: N.regras(), rodadas: N.rodadas(30),
+    sugeridas: N.listarBibliotecas({ status: 'sugerida' }), ouro: N.listarBibliotecas({ ouro: true }).length },
+    SOU_TMX ? {} : { assemblyai: !!chaveTranscricao(), roteiro: ROTEIRO_EMPRESA })));
+  // a empresa cadastra a própria chave da AssemblyAI: confere lá antes de guardar, guarda cifrada e nunca devolve
+  if (!SOU_TMX) app.post('/api/spy/transcricao', soDono, async (req, res) => {
+    if (req.user && req.user.suporte) return res.status(403).json({ error: 'A chave é a Diretoria da empresa que cadastra. O suporte da SCALROI não mexe nisso.' });
+    const chave = String((req.body || {}).chave || '').trim();
+    if ((req.body || {}).tirar === true) {
+      N.cfgGravar('assemblyai', ''); if (d.auditar) d.auditar('spy_chave_transcricao_tirada', req.user);
+      return res.json({ ok: true, ligada: false });
+    }
+    if (!/^[A-Za-z0-9_-]{16,200}$/.test(chave)) return res.status(400).json({ error: 'Essa chave não parece da AssemblyAI. Copie de novo, inteira.' });
+    try {
+      const r = await fetch(ASSEMBLY + '/v2/transcript?limit=1', { headers: { authorization: chave }, signal: AbortSignal.timeout(20000) });
+      if (r.status === 401 || r.status === 403) return res.status(400).json({ error: 'A AssemblyAI não aceitou essa chave. Confira se copiou inteira.' });
+      if (!r.ok) throw new Error('respondeu ' + r.status);
+    } catch (e) {
+      console.error('[SPY] conferir a chave da AssemblyAI:', e.message);
+      return res.status(502).json({ error: 'Não consegui falar com a AssemblyAI agora. Tente de novo em um minuto.' });
+    }
+    N.cfgGravar('assemblyai', JSON.stringify(d.cifrar('spy-assemblyai', { chave })));
+    if (d.auditar) d.auditar('spy_chave_transcricao_cadastrada', req.user);
+    // os vídeos que esperavam a chave entram na fila
+    N.listarBibliotecas().forEach(b => { try { const l = N.paraTranscrever(b.id); if (l.length) N.enfileirar(l); } catch (e) {} });
+    res.json({ ok: true, ligada: true });
+  });
   app.post('/api/spy/nichos', soDono, (req, res) => resp(res, () => ({ nicho: N.salvarNicho(req.body || {}) })));
   app.post('/api/spy/regras', soDono, (req, res) => resp(res, () => ({ regras: N.salvarRegras(req.body || {}) })));
-  // mídia guardada: endereço = sha256 do arquivo (não dá pra adivinhar) e aberto, pro <video> e o <img> funcionarem
-  app.get('/api/spy/midia/:pasta/:arq', async (req, res) => {
+  // restaurar (sem tela): { vaga: 'd0'…'d6' | 'm01'…'m12' | 'antes' } só mostra o que tem na cópia; com confirmar, troca o
+  // banco pelo da cópia, e guarda o de agora na vaga "antes" primeiro
+  app.post('/api/spy/copia/restaurar', soDono, async (req, res) => {
+    const c = req.body || {}, vaga = String(c.vaga || ''), arq = arqTmp();
+    if (!RE_VAGA.test(vaga)) return res.status(400).json({ error: 'Diga qual cópia: d0 a d6 (dia da semana), m01 a m12 (mês) ou antes.' });
+    if (req.user && req.user.suporte) return res.status(403).json({ error: 'Restaurar é com a Diretoria da empresa.' });
+    if (!armazem) return res.status(400).json({ error: 'O armazenamento das cópias não está ligado.' });
+    if (copiando) return res.status(409).json({ error: 'Uma cópia está sendo feita agora. Tente de novo em um minuto.' });
+    copiando = true;
+    try {
+      const buf = await armazem.ler(vaga);
+      if (!buf) return res.status(404).json({ error: 'Essa cópia ainda não existe.' });
+      fs.writeFileSync(arq, await promisify(zlib.gunzip)(buf));
+      const tem = lerCopia(arq);
+      if (!tem.ok) return res.status(400).json({ error: 'Essa cópia está com defeito. Escolha outra.' });
+      if (c.confirmar !== 'SIM_SUBSTITUIR_SPY') return res.json({ ok: true, restaurado: false, copia: tem });
+      const antes = await tirarCopia();
+      if (vaga !== 'antes') await armazem.guardar('antes', antes);
+      N.restaurarDe(arq);
+      if (d.auditar) d.auditar('spy_copia_restaurada', req.user);
+      res.json({ ok: true, restaurado: true, copia: tem });
+    } catch (e) { console.error('[SPY] restaurar:', e.message); res.status(500).json({ error: 'Não deu para restaurar: ' + e.message }); }
+    finally { copiando = false; try { fs.unlinkSync(arq); } catch (e) {} }
+  });
+  // mídia guardada: endereço = sha256 do arquivo (não dá pra adivinhar) e aberto, pro <video> e o <img> funcionarem.
+  // Numa empresa quem responde é a portaria, no mesmo endereço (o pedido do <video> não leva sessão).
+  if (SOU_TMX) app.get('/api/spy/midia/:pasta/:arq', async (req, res) => {
     const { pasta, arq } = req.params;
     if (!midia || !/^[vi]$/.test(pasta) || !/^[a-f0-9]{64}\.(mp4|jpg|png|webp)$/.test(arq)) return res.status(404).end();
     let faixa = null;
@@ -1732,9 +2030,15 @@ module.exports = function montarSpy(d) {
     return null;
   }
 
-  return { ferramentasMcp, mcp, nucleo: N };
+  return { ferramentasMcp: SOU_TMX ? ferramentasMcp : ferramentasDaEmpresa(), mcp, nucleo: N, estadoCopia, atender: SOU_TMX ? criarAtendente({ midia, buscador, agora }) : null };
 };
 module.exports.criarNucleo = criarNucleo;
+module.exports.ferramentasDaEmpresa = ferramentasDaEmpresa;
+module.exports.criarAtendente = criarAtendente;
+module.exports.viaPortaria = viaPortaria;
+module.exports.umPorVez = umPorVez;
+module.exports.horaDeCopiar = horaDeCopiar;
+module.exports.ROTEIRO_EMPRESA = ROTEIRO_EMPRESA;
 module.exports.lerAnuncioMcp = lerAnuncioMcp;
 module.exports.mesmoVideo = mesmoVideo;
 module.exports.analisarVideo = analisarVideo;

@@ -6301,7 +6301,8 @@ body.light-mode #spy-app{--sp-roxo:#7C3AED;--sp-verde:#16A34A;--sp-verm:#DC2626;
     </div>
 
     <div class="page" id="page-adlibrary">
-      <!-- Spy de anúncios (18/11/2026): na TMX, a Ad Library é só o Spy; nas empresas continua o AdLib e o Spy Automático -->
+      <!-- Spy de anúncios (18/11/2026): a Ad Library é só o Spy; desde 02/12/2026 também nas empresas clientes. As abas antigas
+           abaixo ficam escondidas (os dados delas continuam guardados). -->
       <div id="spy-app" style="display:none"></div>
 
       <!-- Sub-tabs: AdLib · Spy Automático -->
@@ -8292,7 +8293,7 @@ function _rerenderCurrentPage(chaves){
   }
   else if(cur === 'adsmetrics') safe(window.renderAdsMetrics);
   else if(cur === 'adlibrary') {
-    if(_spyEhTmx()) { /* o Spy busca os dados dele no servidor */ }
+    if(_spyLigado()) { /* o Spy busca os dados dele no servidor */ }
     else if(_spyAutoTab === 'spyauto') renderSpyAuto();
     else { try{ renderAdlib(); }catch(e){} }
   }
@@ -9263,7 +9264,7 @@ function goTo(id){
   if(id==='educacional')renderEdu();
   if(id==='configuracoes')loadCfg();
   if(id==='roi')renderRoi();
-  if(id==='adlibrary'){ if(_spyEhTmx()) spyAbrir(); else renderAdlib(); }
+  if(id==='adlibrary'){ if(_spyLigado()) spyAbrir(); else renderAdlib(); }
   if(id==='fila')renderFila();
   if(id==='adsmetrics')renderAdsMetrics();
   if(id==='funis'){ renderFunis(); try{ fnEsconderAbasDaEmpresa(); }catch(e){} }
@@ -9898,10 +9899,10 @@ function _spyHorasAtras(ts){
 }
 
 // ══════════════════════════════════════════════
-// SPY DE ANÚNCIOS (18/11/2026): na TMX, a Ad Library é só o Spy (decisão do Thiago). As abas antigas AdLib e Spy
-// Automático somem da TMX, mas os dados delas (adlib, sl_spy_auto) ficam como estão; nas empresas clientes nada muda.
-// Quem coleta é o Claude no Chrome, pelo MCP (spy.js). Aqui a equipe vê, cadastra biblioteca e corrige etiqueta;
-// ⚙ Configurações (rotina, nichos e regras) é só da conta do Thiago, e o servidor confere.
+// SPY DE ANÚNCIOS (18/11/2026): a Ad Library é só o Spy (decisão do Thiago). As abas antigas AdLib e Spy Automático
+// somem, mas os dados delas (adlib, sl_spy_auto) ficam como estão. Desde 02/12/2026 vale também nas empresas clientes:
+// cada uma começa vazia, com o Spy dela. Quem coleta é o Claude no Chrome, pelo MCP (spy.js). Aqui a equipe vê, cadastra
+// biblioteca e corrige etiqueta; ⚙ Configurações é só da conta do Thiago na TMX e da Diretoria na empresa (o servidor confere).
 // ══════════════════════════════════════════════
 var _spy = { aba:'bibliotecas', vista:'lista', bib:null, cri:null, nicho:'*', dias:7, bibAba:'criativos', fAng:'', fFmt:'', fSt:'', ord:'ads', rxDim:'formato',
   cfgAba:'rotina', q:'', parte:'todas', parados:true, mdim:'angulo', mnicho:'', mval:'', mbib:'', mst:'', mord:'ads', funil:null, volta:null };
@@ -9913,11 +9914,12 @@ var SPY_CORES = [['#0E9F35','#0B3D1E'],['#7C3AED','#2E1065'],['#0284C7','#0C2D48
 var SPY_PROVAS = ['Demonstração','Depoimento','Autoridade','Número','Nenhuma'], SPY_CTAS = ['Live','VSL','Quiz','Direto'];
 var SPY_CAMPOS_FUNIL = [['promessa','Promessa (manchete)'],['formato_oferta','Formato da oferta'],['preco','Preço'],['ancoragem','Ancoragem'],['parcelamento','Parcelamento'],['lote','Lote / escassez'],['bonus','Bônus'],['video','VSL / vídeo'],['checkout','Checkout'],['rastreio','Rastreio'],['url','Endereço da página'],['fora_do_ar','Página fora do ar']];
 
-function _spyEhTmx(){ return typeof tmxEhTmx === 'function' && tmxEhTmx() && typeof SpyLink !== 'undefined'; }
-function _spyDono(){ return !!(_spyPainel ? _spyPainel.dono : (typeof _ehDonoDoProtocolo === 'function' && _ehDonoDoProtocolo(currentUser))); }
+function _spyLigado(){ return typeof SpyLink !== 'undefined'; }   // toda empresa, desde 02/12/2026
+function _spyEmpresa(){ return !(typeof tmxEhTmx === 'function' && tmxEhTmx()); }   // empresa cliente (não a TMX)
+function _spyDono(){ return !!(_spyPainel ? _spyPainel.dono : _spyEmpresa() ? (currentUser && currentUser.cargo === 'Diretoria') : (typeof _ehDonoDoProtocolo === 'function' && _ehDonoDoProtocolo(currentUser))); }
 function _spyE(s){ return _esc(s); }
 function _spyEl(){ return document.getElementById('spy-app'); }
-function _spyAqui(){ return cur === 'adlibrary' && _spyEhTmx(); }
+function _spyAqui(){ return cur === 'adlibrary' && _spyLigado(); }
 async function _spyJson(url, metodo, corpo){
   var r = await fetch(API_BASE+url, metodo ? { method:metodo, headers:{'Content-Type':'application/json'}, body: corpo ? JSON.stringify(corpo) : undefined } : undefined);
   var d = null; try{ d = await r.json(); }catch(e){}
@@ -10014,9 +10016,11 @@ function spyHtmlLista(){
   var lista = bibs.filter(function(b){ return _spy.nicho === '*' ? true : (b.nicho_id || '') === _spy.nicho; });
   lista.sort(function(a, b){ return (a.status === 'ignorada') - (b.status === 'ignorada') || (a.status === 'sugerida') - (b.status === 'sugerida') || b.ouro - a.ouro || b.ads_ativos - a.ads_ativos; });
   var avisos = [];
-  if(!cfg.assemblyai) avisos.push('Falta a chave da AssemblyAI no Railway (ASSEMBLYAI_API_KEY). Sem ela, os vídeos ficam guardados e esperam a transcrição.');
-  if(cfg.midia === 'nenhum') avisos.push('O armazenamento dos vídeos (Cloudflare R2) não está ligado: os anúncios entram, os vídeos esperam.');
-  if(k.aguardando_transcricao) avisos.push(k.aguardando_transcricao+' vídeo(s) aguardando transcrição (chave ou cota da AssemblyAI).');
+  var emp = _spyEmpresa(), nova = emp && !bibs.length;
+  if(!cfg.assemblyai && !emp) avisos.push('Falta a chave da AssemblyAI no Railway (ASSEMBLYAI_API_KEY). Sem ela, os vídeos ficam guardados e esperam a transcrição.');
+  if(!cfg.assemblyai && emp && k.aguardando_transcricao) avisos.push('Falta a chave da transcrição. A Diretoria cadastra em ⚙ Configurações › Transcrição.');
+  if(cfg.midia === 'nenhum') avisos.push(emp ? 'O armazenamento dos vídeos não está ligado agora: os anúncios entram, os vídeos esperam.' : 'O armazenamento dos vídeos (Cloudflare R2) não está ligado: os anúncios entram, os vídeos esperam.');
+  if(k.aguardando_transcricao && !(emp && !cfg.assemblyai)) avisos.push(k.aguardando_transcricao+' vídeo(s) aguardando transcrição (chave ou cota da AssemblyAI).');
   var linhas = lista.map(function(b){
     var n = _spyNicho(b.nicho_id), sr = _spySerie(b.serie, _spy.dias), dl = sr.length > 1 ? sr[sr.length - 1].ads - sr[0].ads : null;
     var st = _spyPill(b.status, SPY_BIB);
@@ -10032,11 +10036,12 @@ function spyHtmlLista(){
       '<td><button onclick="spyMudarBib(\''+b.id+'\',{ouro:'+(!b.ouro)+'})" title="'+(b.ouro ? 'Tirar do ouro' : 'Marcar como ouro: coleta todo dia')+'" aria-label="Alternar ouro" style="background:none;border:0;font-size:18px;cursor:pointer;color:'+(b.ouro ? '#F59E0B' : 'var(--text3)')+';">'+(b.ouro ? '★' : '☆')+'</button></td>'+
       '<td>'+st+'</td></tr>';
   }).join('');
-  var porNicho = '<option value="">A definir</option>'+(p.nichos || []).map(function(n){ return '<option value="'+_spyE(n.id)+'"'+(n.id === 'nic-concurso' ? ' selected' : '')+'>'+_spyE(n.nome)+'</option>'; }).join('');
+  var porNicho = '<option value="">A definir</option>'+(p.nichos || []).map(function(n){ return '<option value="'+_spyE(n.id)+'"'+(n.id === 'nic-concurso' && !_spyEmpresa() ? ' selected' : '')+'>'+_spyE(n.nome)+'</option>'; }).join('');
   return '<div class="sp-col">'+
     '<div><div class="sp-crumb">Ad Library › Spy</div><h2 class="sp-tit">Bibliotecas</h2>'+
       '<div class="sp-sub">A rotina do Claude abre cada biblioteca ouro no Chrome todo dia e manda o que está no ar pra cá. Anúncio que sai do ar continua no acervo.</div></div>'+
     avisos.map(function(a){ return '<div class="sp-aviso">'+_spyE(a)+'</div>'; }).join('')+
+    (emp && !k.ultima_coleta_em ? spyHtmlComecar(bibs.length) : '')+
     '<div class="sp-card"><div class="sp-form-link">'+
       '<label class="sp-f">Colar link da Biblioteca de Anúncios<input id="spy-link" placeholder="https://www.facebook.com/ads/library/?...view_all_page_id=... ou ?q=dominio.com" oninput="spyLinkDigitado()" onkeydown="if(event.key===\'Enter\')spyAddBib()"></label>'+
       '<label class="sp-f">Nome<input id="spy-link-nome" placeholder="Concorrente"></label>'+
@@ -10054,7 +10059,17 @@ function spyHtmlLista(){
     '<div class="sp-filtros"><div class="sp-chips"><span class="rot">Nicho</span>'+chip('*', 'Todos')+nichos.map(function(n){ return chip(n.id, n.nome); }).join('')+(cont[''] ? chip('', 'A definir') : '')+'</div>'+
       '<div class="sp-chips"><span class="rot">Variação em</span>'+_spyPeriodo()+'</div></div>'+
     (lista.length ? '<div class="sp-tw"><table><thead><tr><th>Concorrente</th><th>Tipo</th><th>Nicho</th><th>Ads ativos</th><th>Variação · '+_spy.dias+' dias</th><th>Criativos</th><th>Mais antigo</th><th>Ouro</th><th>Status</th></tr></thead><tbody>'+linhas+'</tbody></table></div>'
-      : '<div class="sp-vazio">Nenhuma biblioteca neste nicho.</div>')+
+      : '<div class="sp-vazio">'+(nova ? 'Nenhuma biblioteca ainda. Cole acima o link de um concorrente na Biblioteca de Anúncios do Facebook.' : 'Nenhuma biblioteca neste nicho.')+'</div>')+
+  '</div>';
+}
+// ── empresa cliente que ainda não teve coleta: o que falta pra começar ──
+function spyHtmlComecar(temBib){
+  var dono = _spyDono(), p = function(n, ok, tit, txt, bot){ return '<div class="sp-passo"><span class="num">'+(ok ? '✓' : n)+'</span><div style="flex:1;min-width:0;"><b>'+tit+'</b><div class="sp-pq sp-mut">'+txt+'</div></div>'+(bot || '')+'</div>'; };
+  return '<div class="sp-card"><b>Pra começar</b>'+
+    '<div class="sp-pq sp-mut" style="margin:2px 0 8px;">O Spy acompanha os anúncios dos seus concorrentes: o que entrou, o que saiu e o que está escalando.</div>'+
+    p(1, temBib > 0, 'Cadastre um concorrente', 'Cole o link dele na Biblioteca de Anúncios do Facebook, no campo logo abaixo.')+
+    p(2, false, 'Ligue a coleta', 'O Claude abre cada concorrente no Chrome e manda os anúncios pra cá.'+(dono ? '' : ' Quem liga é a Diretoria.'), dono ? '<button class="sp-btn sm" onclick="_spy.cfgAba=\'ligar\';spyIr(\'config\')">Como ligar</button>' : '')+
+    p(3, false, 'Espere a primeira coleta', 'Os anúncios aparecem aqui. Os vídeos que cumprem a regra chegam sozinhos depois.')+
   '</div>';
 }
 function spyLinkDigitado(){
@@ -10545,15 +10560,19 @@ var SPY_PASSOS = [['Lê as regras','spy_ler_regras','nichos ativos, palavras-cha
   ['Registra a rodada','spy_registrar_rodada','resumo do dia e alertas no seu sininho']];
 function spyHtmlConfig(){
   var c = _spyCfg, r = c.regras || {}, ult = (c.rodadas || [])[0];
-  var abas = '<div class="sp-tabs">'+[['rotina','Rotina diária'],['nichos','Nichos e palavras']].map(function(a){ return '<button class="sp-tab'+(_spy.cfgAba === a[0] ? ' on' : '')+'" onclick="_spy.cfgAba=\''+a[0]+'\';spyRender()">'+a[1]+'</button>'; }).join('')+'</div>';
-  var topo = '<div><div class="sp-crumb">Spy › Configurações</div><h2 class="sp-tit">Configurações</h2><div class="sp-sub">Só você vê. São as regras que o Claude lê toda manhã pelo MCP.</div></div>'+abas;
+  var emp = _spyEmpresa();
+  if(!emp && ['ligar','transcricao'].indexOf(_spy.cfgAba) >= 0) _spy.cfgAba = 'rotina';
+  var abas = '<div class="sp-tabs">'+[['rotina','Rotina diária'],['nichos','Nichos e palavras']].concat(emp ? [['ligar','Ligar a coleta'],['transcricao','Transcrição']] : []).map(function(a){ return '<button class="sp-tab'+(_spy.cfgAba === a[0] ? ' on' : '')+'" onclick="_spy.cfgAba=\''+a[0]+'\';spyRender()">'+a[1]+'</button>'; }).join('')+'</div>';
+  var topo = '<div><div class="sp-crumb">Spy › Configurações</div><h2 class="sp-tit">Configurações</h2><div class="sp-sub">'+(emp ? 'Só a Diretoria vê. São as regras que o Claude lê em cada coleta.' : 'Só você vê. São as regras que o Claude lê toda manhã pelo MCP.')+'</div></div>'+abas;
+  if(_spy.cfgAba === 'ligar') return '<div class="sp-col">'+topo+spyHtmlLigar(c)+'</div>';
+  if(_spy.cfgAba === 'transcricao') return '<div class="sp-col">'+topo+spyHtmlTranscricaoCfg(c)+'</div>';
   if(_spy.cfgAba === 'nichos'){
     return '<div class="sp-col">'+topo+
       '<div class="sp-card sp-lin" style="gap:18px;"><b>Quando avisar</b>'+
         '<label style="display:flex;gap:8px;align-items:center;cursor:pointer;"><input type="checkbox"'+(r.avisar_criativo_novo_em_ouro ? ' checked' : '')+' onchange="spySalvarRegra(\'avisar_criativo_novo_em_ouro\',this.checked)"> criativo novo em biblioteca ouro</label>'+
         '<label style="display:flex;gap:8px;align-items:center;">biblioteca nova com <input type="number" min="1" value="'+r.biblioteca_nova_min_anuncios+'" style="width:76px;" onchange="spySalvarRegra(\'biblioteca_nova_min_anuncios\',+this.value)"> + anúncios</label>'+
         '<label style="display:flex;gap:8px;align-items:center;">criativo que multiplicou <input type="number" min="1" value="'+r.multiplicador_escala+'" style="width:64px;" onchange="spySalvarRegra(\'multiplicador_escala\',+this.value)">x em uma semana</label></div>'+
-      '<div class="sp-lin sp-entre"><span class="sp-pq sp-mut">As palavras são o ponto de partida: edite, tire e coloque as suas.</span><button class="sp-btn pri" onclick="spyNovoNicho()">+ Novo nicho</button></div>'+
+      '<div class="sp-lin sp-entre"><span class="sp-pq sp-mut">'+((c.nichos || []).length ? 'As palavras são o ponto de partida: edite, tire e coloque as suas.' : 'Crie um nicho e coloque as palavras que o Claude vai procurar na Biblioteca de Anúncios.')+'</span><button class="sp-btn pri" onclick="spyNovoNicho()">+ Novo nicho</button></div>'+
       (c.nichos || []).map(function(n){ var bs = ((_spyPainel && _spyPainel.bibliotecas) || []).filter(function(b){ return b.nicho_id === n.id && b.status !== 'ignorada'; });
         return '<div class="sp-card sp-col" style="gap:12px;'+(n.ativo ? '' : 'opacity:.65;')+'">'+
           '<div class="sp-lin sp-entre"><div class="sp-lin"><b style="font-size:16px;">'+_spyE((n.icone ? n.icone+' ' : '')+n.nome)+'</b><span class="sp-pill p-est">'+_spyE(n.pais)+'</span>'+(n.ativo ? '<span class="sp-pill p-ok">na rotina</span>' : '<span class="sp-pill p-fila">pausado</span>')+'</div>'+
@@ -10572,11 +10591,11 @@ function spyHtmlConfig(){
       '<div class="sp-lin"><button class="sp-btn sm pri" onclick="spyMudarBib(\''+b.id+'\',{ouro:true,status:\'na_fila\'}).then(function(){_spyCfg=null;spyRender();})">Virar ouro</button><button class="sp-btn sm" onclick="spyMudarBib(\''+b.id+'\',{status:\'ignorada\'}).then(function(){_spyCfg=null;spyRender();})">Ignorar</button></div></div>'; }).join('');
   return '<div class="sp-col">'+topo+
     '<div class="sp-kpis">'+
-      '<div class="sp-card sp-kpi"><div class="l">Horário</div><div class="v"><input type="time" value="'+_spyE(r.horario_rotina)+'" style="font-size:20px;font-weight:800;height:44px;" onchange="spySalvarRegra(\'horario_rotina\',this.value)"></div><div class="s">todo dia, horário de Fortaleza</div></div>'+
+      '<div class="sp-card sp-kpi"><div class="l">Horário</div><div class="v"><input type="time" value="'+_spyE(r.horario_rotina)+'" style="font-size:20px;font-weight:800;height:44px;" onchange="spySalvarRegra(\'horario_rotina\',this.value)"></div><div class="s">todo dia, horário de '+(emp ? 'Brasília' : 'Fortaleza')+'</div></div>'+
       '<div class="sp-card sp-kpi"><div class="l">Nichos na rotina</div><div class="v">'+ativos.length+'</div><div class="s">'+ativos.reduce(function(s, n){ return s + n.palavras.length; }, 0)+' palavras-chave</div></div>'+
       '<div class="sp-card sp-kpi"><div class="l">Bibliotecas verificadas</div><div class="v">'+(c.ouro || 0)+'</div><div class="s">as ouro, todo dia</div></div>'+
       '<div class="sp-card sp-kpi"><div class="l">Última rodada</div><div class="v" style="font-size:20px;">'+(ult ? _spyQuando(ult.terminada_em) : '—')+'</div><div class="s">'+(ult ? (ult.erros.length ? ult.erros.length+' erro(s)' : 'sem erros') : 'ainda não rodou')+'</div></div></div>'+
-    '<div class="sp-nota">Quem roda é uma tarefa agendada do Claude, com o Chrome aberto no seu Mac. O horário aqui é o que ela lê em spy_ler_regras; a tarefa em si fica no Claude.</div>'+
+    '<div class="sp-nota">Quem roda é uma tarefa agendada do Claude, com o Chrome aberto no seu '+(emp ? 'computador' : 'Mac')+'. O horário aqui é o que ela lê em spy_ler_regras; a tarefa em si fica no Claude.</div>'+
     '<div class="sp-card sp-col" style="gap:10px;"><b>Vídeos que entram no acervo</b><div class="sp-pq sp-mut">Depois de cada coleta o servidor só baixa o vídeo do criativo que cumpre uma destas. O resto fica com copy, datas e link, sem o vídeo, até cumprir; dentro do criativo tem o botão Baixar este.</div>'+
       '<div class="sp-lin" style="gap:18px;">'+
         '<label style="display:flex;gap:8px;align-items:center;">no ar há <input type="number" min="0" value="'+(r.video_min_dias != null ? r.video_min_dias : 7)+'" style="width:70px;" onchange="spySalvarRegra(\'video_min_dias\',+this.value)"> dias ou mais</label>'+
@@ -10589,6 +10608,37 @@ function spyHtmlConfig(){
     '<div class="sp-tw"><table><thead><tr><th>Dia</th><th>Bibliotecas</th><th>Anúncios novos</th><th>Saíram</th><th>Sugestões</th><th>Funis que mudaram</th><th>Erros</th></tr></thead><tbody>'+
       ((c.rodadas || []).length ? c.rodadas.map(function(x){ var n = x.numeros || {}; return '<tr><td>'+_spyQuando(x.terminada_em)+'</td><td>'+(n.bibliotecas_verificadas != null ? n.bibliotecas_verificadas : '—')+'</td><td>'+(n.anuncios_novos != null ? n.anuncios_novos : '—')+'</td><td>'+(n.parados != null ? n.parados : '—')+'</td><td>'+(n.sugestoes != null ? n.sugestoes : '—')+'</td><td>'+(n.funis_mudaram != null ? n.funis_mudaram : '—')+'</td><td>'+(x.erros.length ? '<span class="sp-pill p-erro" title="'+_spyE(x.erros.join('\n'))+'">'+x.erros.length+'</span>' : '<span class="sp-pill p-ok">0</span>')+'</td></tr>'; }).join('')
         : '<tr><td colspan="7" class="sp-mut">Nenhuma rodada ainda.</td></tr>')+'</tbody></table></div></div>';
+}
+// ── só na empresa cliente: como ligar a coleta e a chave da transcrição ──
+function spyHtmlLigar(c){
+  var p = function(n, tit, txt, bot){ return '<div class="sp-passo"><span class="num">'+n+'</span><div style="flex:1;min-width:0;"><b>'+tit+'</b><div class="sp-pq sp-mut">'+txt+'</div></div>'+(bot || '')+'</div>'; };
+  return '<div class="sp-card"><b>Ligar a coleta</b><div class="sp-pq sp-mut" style="margin:2px 0 8px;">Quem lê a Biblioteca de Anúncios é o Claude, no seu Chrome. Você liga uma vez.</div>'+
+      p(1, 'Tenha o Claude com a extensão do Chrome', 'Precisa de um plano pago do Claude e da extensão Claude in Chrome, no computador que vai ficar ligado na hora da coleta.')+
+      p(2, 'Conecte o Claude à SCALROI', 'Gere uma chave em Configurações › Conexões › Acesso por API e siga o passo a passo que está lá.', '<button class="sp-btn sm" onclick="goTo(\'configuracoes\');setTimeout(function(){cfgIr(\'conexoes\',\'api\');},300)">Abrir</button>')+
+      p(3, 'Copie o roteiro da coleta', 'É o texto que diz ao Claude o que fazer.', '<button class="sp-btn sm pri" onclick="spyCopiarRoteiro()">Copiar roteiro</button>')+
+      p(4, 'Crie uma tarefa agendada no Claude', 'Cole o roteiro e escolha o horário, por exemplo todo dia às '+_spyE((c.regras || {}).horario_rotina || '08:40')+'. O computador e o Chrome precisam estar ligados nessa hora.')+'</div>'+
+    '<div class="sp-card sp-col" style="gap:8px;"><b>Roteiro</b><textarea readonly rows="12" style="width:100%;font:12px/18px ui-monospace,Menlo,monospace;" onclick="this.select()">'+_spyE(c.roteiro || '')+'</textarea></div>';
+}
+function spyCopiarRoteiro(){ try{ navigator.clipboard.writeText((_spyCfg && _spyCfg.roteiro) || '').then(function(){ _avisoTela('Roteiro copiado'); }, function(){ tmxAviso('Não deu pra copiar aqui. Selecione o texto do roteiro e copie.'); }); }catch(e){ tmxAviso('Não deu pra copiar aqui. Selecione o texto do roteiro e copie.'); } }
+function spyHtmlTranscricaoCfg(c){
+  var ligada = !!c.assemblyai;
+  return '<div class="sp-card sp-col" style="gap:10px;"><div class="sp-lin"><b>Transcrição dos vídeos</b>'+(ligada ? '<span class="sp-pill p-ok">ligada</span>' : '<span class="sp-pill p-fila">sem chave</span>')+'</div>'+
+    '<div class="sp-pq sp-mut">A fala de cada vídeo é transcrita pela AssemblyAI, com a chave da sua empresa. O custo da transcrição é cobrado pela AssemblyAI na sua conta de lá. Sem a chave, o resto do Spy funciona: anúncios, vídeos e formatos. Só a fala e a Busca na fala ficam esperando.</div>'+
+    '<form class="sp-lin" onsubmit="spySalvarChave();return false;" autocomplete="off"><input id="spy-aai" type="password" autocomplete="off" placeholder="'+(ligada ? 'Chave guardada. Cole outra pra trocar' : 'Cole a chave da AssemblyAI')+'" style="flex:1 1 280px;height:36px;border:1px solid var(--sp-line);border-radius:8px;background:var(--sp-card);color:var(--sp-ink);padding:0 11px;">'+
+      '<button class="sp-btn pri" id="spy-aai-btn">Salvar</button>'+(ligada ? '<button type="button" class="sp-btn" onclick="spyTirarChave()">Tirar a chave</button>' : '')+'</form>'+
+    '<div class="sp-pq sp-mut">Onde achar: assemblyai.com, depois de entrar, em API Keys. A chave fica guardada com segurança e ninguém consegue ler de volta, nem aqui.</div></div>';
+}
+async function spySalvarChave(){
+  var i = document.getElementById('spy-aai'), b = document.getElementById('spy-aai-btn'), v = i ? i.value.trim() : '';
+  if(!v) return tmxAviso('Cole a chave da AssemblyAI.');
+  b.disabled = true; b.textContent = 'Conferindo…';
+  try{ await _spyJson('/api/spy/transcricao', 'POST', { chave:v }); _spyCfg.assemblyai = true; _spyPainel = null; spyCarregarPainel().catch(function(){}); _avisoTela('Transcrição ligada'); spyRender(); }
+  catch(e){ b.disabled = false; b.textContent = 'Salvar'; tmxAviso('Não consegui salvar.\n\n'+e.message); }
+}
+async function spyTirarChave(){
+  if(!(await tmxConfirmar('Tirar a chave da transcrição?\n\nOs vídeos novos ficam sem a fala até você cadastrar outra. O que já foi transcrito continua.'))) return;
+  try{ await _spyJson('/api/spy/transcricao', 'POST', { tirar:true }); _spyCfg.assemblyai = false; _spyPainel = null; spyCarregarPainel().catch(function(){}); _avisoTela('Chave tirada'); spyRender(); }
+  catch(e){ tmxAviso('Não consegui tirar.\n\n'+e.message); }
 }
 async function spySalvarRegra(k, v){ var c = {}; c[k] = v; try{ var d = await _spyJson('/api/spy/regras', 'POST', c); _spyCfg.regras = d.regras; _avisoTela('Salvo'); }catch(e){ tmxAviso('Não consegui salvar.\n\n'+e.message); } }
 async function spySalvarNicho(id, campos){

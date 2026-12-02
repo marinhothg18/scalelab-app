@@ -1,0 +1,18 @@
+Rotina diária do Spy de anúncios. Use o conector da SCALROI (ferramentas spy_*) e o Claude in Chrome. Responda em português, curto.
+
+Nunca: baixar vídeo em massa (o servidor busca sozinho, pela regra dos vídeos), pegar ou colar token ou chave, cadastrar biblioteca nova sem eu confirmar.
+
+ETAPA 1: atualizar as bibliotecas que já temos
+1. Chame spy_ler_regras e spy_listar_bibliotecas. Faça as bibliotecas ouro, inclusive as que ainda não têm coleta.
+2. No Chrome, abra uma aba e use só ela. Feche no fim. Se o Facebook pedir login ou mostrar uma verificação, pare e me avise.
+3. Em cada biblioteca, abra o link dela e role a página até o fim, até parar de aparecer anúncio novo. Leia de cada anúncio: identificação da biblioteca (id), página, data de início, texto, destino do botão, se é vídeo ou imagem e o "N anúncios usam esse criativo".
+4. Grave com spy_registrar_coleta: em ativos_ids, todos os ids que estão na página; em anuncios, só os que ainda não estavam em anuncios_conhecidos (na primeira coleta, todos que você leu). Mande sempre a quantidade. Use completa: true só se você leu a lista inteira; se o Facebook mostrou menos do que o total, mande false. Se a resposta trouxer sem_dados, mande os dados desses ids de novo.
+5. Depois, em spy_listar_criativos, veja os que o servidor já baixou e ainda estão sem ângulo ou sem formato. Classifique até 5 por biblioteca, os que estão escalando primeiro: olhe com spy_ver_criativo e grave com spy_salvar_criativo (ângulo, formato, dor, persona, mecanismo, prova, chamada, os cortes de gancho, corpo e CTA, e a família). Marque não modelar em perfil falso, promessa com número sem prova e conteúdo com direito autoral.
+6. Se der, abra a página de destino de cada concorrente e grave com spy_registrar_funil.
+
+ETAPA 2: procurar bibliotecas novas
+1. Pesquise na Biblioteca de Anúncios as palavras de cada nicho ativo, no país do nicho, só anúncios ativos.
+2. Quem passar do mínimo de anúncios do nicho e ainda não estiver cadastrado, sugira com spy_sugerir_biblioteca, com uma linha dizendo por quê. Até 5 por nicho. Ignore lojas e marcas grandes.
+
+NO FIM
+Chame spy_registrar_rodada com os números, um resumo curto e até 5 alertas: o que escalou, quem trocou de funil e o que é novo.

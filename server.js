@@ -390,13 +390,15 @@ function _contasMudaram(db) {
 // empresa cadastra as dela nas Integrações.
 function _envMotor(emp) {
   const env = {};
-  for (const k of ['PATH', 'HOME', 'NODE_ENV', 'TZ', 'LANG', 'LC_ALL']) if (process.env[k]) env[k] = process.env[k];
+  for (const k of ['PATH', 'HOME', 'NODE_ENV', 'TZ', 'LANG', 'LC_ALL', 'TMPDIR']) if (process.env[k]) env[k] = process.env[k];
   // só pra testar aqui com uma Meta falsa; no Railway (/data) nunca vale
   if (process.env.META_API_BASE_TESTE && !fs.existsSync('/data')) env.META_API_BASE_TESTE = process.env.META_API_BASE_TESTE;
   if (process.env.ANTHROPIC_BASE_URL && !fs.existsSync('/data')) env.ANTHROPIC_BASE_URL = process.env.ANTHROPIC_BASE_URL;
   // o botão do Facebook nas empresas (12/11/2026): o id do app e o da configuração do login são públicos (vão pra tela).
   // O segredo do app (META_APP_SECRET) não vai: a troca da autorização pelo token é feita pela portaria.
   for (const k of ['META_APP_ID', 'META_LOGIN_CONFIG_ID']) if (process.env[k]) env[k] = process.env[k];
+  // só pra testar o Spy aqui com serviços de mentira; no Railway nunca vale
+  if (!fs.existsSync('/data')) for (const k of ['SPY_MIDIA_LIVRE_TESTE', 'SPY_COPIA_MS_TESTE', 'ASSEMBLYAI_BASE_TESTE']) if (process.env[k]) env[k] = process.env[k];
   env.TMX_EMPRESA = emp.id;
   env.TMX_EMPRESA_NOME = emp.nome || '';
   env.TMX_DATA_DIR = path.join(EMPRESAS_DIR, emp.id);
@@ -11284,7 +11286,7 @@ function _resumoDaEmpresa() {
   try { for (const f of fs.readdirSync(BACKUP_DIR)) if (/^db-.*\.json$/.test(f)) { try { const t = fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs; if (t > ultimoBackup) ultimoBackup = t; } catch (e) {} } } catch (e) {}
   const projetos = (Array.isArray(db.store['sl_ofertas_v2']) ? db.store['sl_ofertas_v2'] : []).filter(o => o && o.nome).map(o => String(o.nome).slice(0, 60)).slice(0, 30);
   return { ok: true, uso: _usoDoPlano(db), modulos, ultimoAcesso: ultimoAcesso || null, vendasSemanas, projetos,
-    bancoMB: Math.round(bancoBytes / 104857.6) / 10, ultimoBackup: ultimoBackup || null,
+    bancoMB: Math.round(bancoBytes / 104857.6) / 10, ultimoBackup: ultimoBackup || null, spyCopia: _spyApi ? _spyApi.estadoCopia() : null,
     memMB: Math.round(process.memoryUsage().rss / 1048576), noArSeg: Math.round(process.uptime()) };
 }
 const _ROTULOS_USO = [['invest', 'Investimento em anúncios (30 dias)', 'brl'], ['vendas', 'Vendas aprovadas no mês'], ['projetos', 'Projetos'],
@@ -12141,6 +12143,8 @@ function _avisarDiretoriaTmx(titulo, texto) {
 // O motor pede algo à plataforma. A empresa vem da portaria (é a do motor), nunca do cliente.
 function _atenderMotor(empresa, cmd, d) {
   if (String(cmd).startsWith('hosp-')) return _hosp.atender(empresa, cmd, d);
+  // o Spy da empresa: guardar o vídeo e buscar o anúncio são da plataforma (a chave do R2 e o navegador ficam aqui)
+  if (String(cmd).startsWith('spy-')) return _spyApi && _spyApi.atender ? _spyApi.atender(empresa, cmd, d) : { ok: false, erro: 'O Spy ainda está ligando.' };
   // o botão do Facebook da empresa: a portaria troca a autorização pelo token (o segredo do app fica aqui)
   if (cmd === 'meta-trocar') {
     return _metaTrocarAutorizacao({ code: d.code, accessToken: d.accessToken })
@@ -26145,7 +26149,7 @@ app.post('/mcp', express.json({ limit: '1mb' }), async (req, res) => {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: _mcpNomeServidor(), version: '1.0.0' },
         instructions: 'Dados da operação ' + quem + ': vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. ' + (tk.podeMeta ? 'Este token também pausa, ativa e muda orçamento na Meta: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar.' : 'Somente leitura.') +
-          (SOU_TMX ? ' Exceção: no Spy de anúncios (ferramentas spy_*) você grava o que leu na Biblioteca de Anúncios (coletas, funis, rodadas), etiquetas, bibliotecas e nichos.' : '') + ' Todos os valores em reais e as datas no fuso de Brasília.' } });
+          ' Exceção: no Spy de anúncios (ferramentas spy_*) você grava o que leu na Biblioteca de Anúncios (coletas, funis, rodadas), etiquetas, bibliotecas e nichos.' + ' Todos os valores em reais e as datas no fuso de Brasília.' } });
     }
     if (metodo.indexOf('notifications/') === 0) return res.status(202).end();
     if (metodo === 'ping') return res.json({ jsonrpc: '2.0', id, result: {} });
@@ -26204,15 +26208,19 @@ try {
     } });
 } catch (e) { console.error('[REGRAS] não subiu:', e.message); }
 
-// Spy de anúncios (18/11/2026): mora em spy.js. Só na TMX; as ferramentas spy_* entram no MCP com soTmx.
+// Spy de anúncios (18/11/2026): mora em spy.js. Desde 02/12/2026 é a Ad Library de toda empresa, cada uma com o banco dela.
 // A coleta chega pelo MCP (o Claude lê a Biblioteca de Anúncios no Chrome). Vídeos no R2 da hospedagem, nunca no volume.
 var _spyApi = null;
 try {
   _spyApi = require('./spy')({ app, authUsuario, SOU_TMX, DATA_DIR, hosp: _hosp,
-    // ⚙ Configurações do Spy: só a conta do Thiago (a mesma regra do Meu Protocolo)
-    ehDono: req => { const u = req.user || {}; return SOU_TMX && u.cargo === 'Diretoria' && (u.id === PROTOCOLO_DONO_ID || String(u.email || '').toLowerCase() === PROTOCOLO_DONO_EMAIL); },
-    // alertas da rotina do Spy: sininho só do Thiago
-    avisar: (titulo, texto) => { const db = readDB(), dono = (db.store['sl_usuarios'] || []).find(u => u && (u.id === PROTOCOLO_DONO_ID || String(u.email || '').toLowerCase() === PROTOCOLO_DONO_EMAIL));
+    empresa: EMPRESA_MOTOR, pedirAPortaria: _pedirAPortaria, cifrar: _finCifrar, decifrar: _finDecifrar,
+    auditar: (acao, quem) => { const db = readDB(); audit(db, acao, null, null, quem); writeDB(db); },
+    // ⚙ Configurações do Spy: na TMX, só a conta do Thiago (a mesma regra do Meu Protocolo); numa empresa, a Diretoria dela
+    ehDono: req => { const u = req.user || {}; if (!SOU_TMX) return u.cargo === 'Diretoria'; return u.cargo === 'Diretoria' && (u.id === PROTOCOLO_DONO_ID || String(u.email || '').toLowerCase() === PROTOCOLO_DONO_EMAIL); },
+    // alertas da rotina do Spy: na TMX, sininho só do Thiago; numa empresa, da Diretoria dela
+    avisar: (titulo, texto) => { const db = readDB();
+      if (!SOU_TMX) { _avisarDiretoria(db, titulo, texto); if (!db.timestamps) db.timestamps = {}; db.timestamps['sl_notifs'] = now(); return writeDB(db); }
+      const dono = (db.store['sl_usuarios'] || []).find(u => u && (u.id === PROTOCOLO_DONO_ID || String(u.email || '').toLowerCase() === PROTOCOLO_DONO_EMAIL));
       _avisarDiretoria(db, titulo, texto, dono ? dono.id : PROTOCOLO_DONO_ID); if (!db.timestamps) db.timestamps = {}; db.timestamps['sl_notifs'] = now(); writeDB(db); } });
   _spyApi.ferramentasMcp.forEach(f => { if (!MCP_FERRAMENTAS.some(x => x.name === f.name)) MCP_FERRAMENTAS.push(f); });
 } catch (e) { console.error('[SPY] não subiu:', e.message); }
