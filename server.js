@@ -1592,6 +1592,10 @@ function authAPI(req, res, next) {
   if (!found) {
     return res.status(403).json({ error: 'Token inválido ou revogado.' });
   }
+  // a chave só do tráfego de um projeto abre só o MCP: a API v1 lê o banco inteiro
+  if (found.escopo === 'trafego') {
+    return res.status(403).json({ error: 'Esta chave só abre o tráfego do projeto ' + (found.projeto || '') + ' pelo Claude (MCP). A API precisa de uma chave completa.', codigo: 'CHAVE_SO_TRAFEGO' });
+  }
   // Atualiza último uso
   found.ultimoUso = new Date().toISOString();
   found.totalReqs = (found.totalReqs || 0) + 1;
@@ -1644,13 +1648,22 @@ function _enderecosApi() {
   return { mcp: BASE_PUBLICA + '/mcp', api: BASE_PUBLICA + '/api/v1', docs: BASE_PUBLICA + '/api/v1/docs' };
 }
 app.post('/api/tokens/generate', authTokensApi, (req, res) => {
-  const { nome, userId, master, descricao } = req.body || {};
+  const { nome, userId, master, descricao, escopo, projeto } = req.body || {};
   if (!nome) return res.status(400).json({ error: 'Nome do token obrigatório.' });
+
+  const db = readDB();
+  // Chave só do tráfego de um projeto (06/12/2026, pedido do Thiago): pra mandar a quem cuida do tráfego sem abrir o resto.
+  // O projeto tem que ser um dos que têm tráfego (Projetos › Integrações ou a Utmify).
+  let soTrafego = null;
+  if (escopo === 'trafego') {
+    const pj = String(projeto || '').trim(), achado = _mcpProjetosTrafego(db).find(p => _nrm(p) === _nrm(pj));
+    if (!achado) return res.status(400).json({ error: pj ? 'O projeto "' + pj + '" não tem tráfego ligado. Ligue as contas dele em Projetos › Integrações.' : 'Escolha o projeto da chave.' });
+    soTrafego = achado;
+  } else if (escopo) return res.status(400).json({ error: 'Tipo de chave desconhecido.' });
 
   const token = 'sk_live_' + crypto.randomBytes(32).toString('hex');
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
 
-  const db = readDB();
   const tokenMeta = {
     id: Date.now(),
     nome,
@@ -1662,12 +1675,13 @@ app.post('/api/tokens/generate', authTokensApi, (req, res) => {
     ativo: true,
     // flag pra habilitar broadcast no /api/spy/import. O banco "de todos" é da TMX:
     // numa empresa não existe token master.
-    master: SOU_TMX && master === true,
+    master: SOU_TMX && master === true && !soTrafego,
     ultimoUso: null,
     totalReqs: 0
   };
+  if (soTrafego) { tokenMeta.escopo = 'trafego'; tokenMeta.projeto = soTrafego; }
   db.api_tokens.push(tokenMeta);
-  audit(db, 'api_token_criado', { tokenId: tokenMeta.id, nome }, null, _userInfoFromReq(req, db));
+  audit(db, 'api_token_criado', Object.assign({ tokenId: tokenMeta.id, nome }, soTrafego ? { escopo: 'trafego', projeto: soTrafego } : {}), null, _userInfoFromReq(req, db));
   writeDB(db);
 
   // Retorna o token APENAS NESTE MOMENTO (nunca mais será visível)
@@ -1690,9 +1704,15 @@ app.get('/api/tokens/list', authTokensApi, (req, res) => {
     criadoPor: t.criadoPor,
     ultimoUso: t.ultimoUso,
     totalReqs: t.totalReqs || 0,
-    podeMeta: !!t.podeMeta
+    podeMeta: !!t.podeMeta,
+    escopo: t.escopo || 'tudo',
+    projeto: t.projeto || null
   }));
   res.json(tokens);
+});
+// os projetos que podem ganhar uma chave só do tráfego
+app.get('/api/tokens/projetos', authTokensApi, (req, res) => {
+  res.json({ ok: true, projetos: _mcpProjetosTrafego(readDB()) });
 });
 // Liga ou desliga o token para o Claude pausar, ativar e mudar orçamento na Meta (sem isso o token só lê)
 app.post('/api/tokens/permissao/:id', authTokensApi, (req, res) => {
@@ -1700,6 +1720,7 @@ app.post('/api/tokens/permissao/:id', authTokensApi, (req, res) => {
   const db = readDB();
   const token = (db.api_tokens || []).find(t => t.id === id && t.ativo);
   if (!token) return res.status(404).json({ error: 'Token não encontrado ou revogado.' });
+  if (meta && token.escopo === 'trafego') return res.status(400).json({ error: 'A chave só do tráfego só lê. Pra o Claude mexer na Meta, use uma chave completa.' });
   token.podeMeta = meta;
   audit(db, meta ? 'api_token_meta_ligado' : 'api_token_meta_desligado', { tokenId: token.id, nome: token.nome }, null, _userInfoFromReq(req, db));
   writeDB(db);
@@ -25687,6 +25708,14 @@ const MCP_FERRAMENTAS = [
       busca: { type: 'string', description: 'Parte do nome da campanha (opcional)' },
       so_ativas: { type: 'boolean', description: 'true mostra só as ativas' },
       limite: { type: 'number', description: 'Quantas campanhas. Padrão 30' } } } },
+  { name: 'analise_da_campanha',
+    description: 'Análise de uma campanha, a mesma da tela de análise da campanha: gasto, vendas e faturamento da SCALROI, ROAS, CPA, lucro, impressões, cliques, CTR, CPM, frequência, visitas e checkouts; o resultado dia a dia dos 7 dias até o fim do período; o dia escolhido hora a hora (gasto, vendas e ROAS somado); os conjuntos e os anúncios que mais vendem; e as mudanças de orçamento e situação. Use campanhas_da_meta antes para achar a campanha.',
+    inputSchema: { type: 'object', properties: {
+      campanha: { type: 'string', description: 'Id da campanha na Meta ou parte do nome' },
+      periodo: { type: 'string', enum: ['hoje', 'ontem', '7d', '30d'], description: 'Padrão: 7d' },
+      de: { type: 'string', description: 'Data inicial AAAA-MM-DD (opcional, no lugar de periodo)' },
+      ate: { type: 'string', description: 'Data final AAAA-MM-DD' },
+      dia: { type: 'string', description: 'Dia AAAA-MM-DD para ver hora a hora (padrão: o último dia do período)' } }, required: ['campanha'] } },
   { name: 'estrutura_da_campanha', mexeMeta: true,
     description: 'Lê na hora, na Meta, uma campanha com os conjuntos e anúncios: ids, situação e orçamento. Use antes de pausar um conjunto ou anúncio, ou de mudar orçamento.',
     inputSchema: { type: 'object', properties: { campanha: { type: 'string', description: 'Id da campanha na Meta' } }, required: ['campanha'] } },
@@ -25727,14 +25756,147 @@ const MCP_TEXTOS_EMPRESA = {
 };
 // mexeMeta: só aparece para o token com "Pode mexer na Meta" ligado
 function _mcpFerramentas(tk) {
-  return MCP_FERRAMENTAS.filter(f => (SOU_TMX || !f.soTmx) && (!f.mexeMeta || (tk && tk.podeMeta))).map(f => {
+  const soTraf = _mcpSoTrafego(tk);
+  return MCP_FERRAMENTAS.filter(f => (SOU_TMX || !f.soTmx) && (soTraf ? MCP_SO_TRAFEGO.includes(f.name) : (!f.mexeMeta || (tk && tk.podeMeta)))).map(f => {
     const t = SOU_TMX ? null : MCP_TEXTOS_EMPRESA[f.name];
     const schema = JSON.parse(JSON.stringify(f.inputSchema));
     if (t && t.props) {
       for (const [k, d] of Object.entries(t.props)) if (schema.properties && schema.properties[k]) schema.properties[k].description = d;
     }
-    return { name: f.name, description: (t && t.description) || f.description, inputSchema: schema };
+    let descricao = (t && t.description) || f.description;
+    // a chave do projeto não escolhe projeto: o servidor usa sempre o dela
+    if (soTraf) { if (schema.properties) delete schema.properties.projeto; descricao += ' Só do projeto ' + tk.projeto + '.'; }
+    return { name: f.name, description: descricao, inputSchema: schema };
   });
+}
+
+// ── Chave só do tráfego de um projeto (06/12/2026, pedido do Thiago) ──
+// Pra mandar a quem cuida do tráfego: o Claude dessa pessoa vê o resumo, as campanhas, a análise de cada campanha,
+// os anúncios e as vendas recentes de UM projeto, e nada mais (outros projetos, arquivos, funis, quiz, VSL, Ad Library,
+// financeiro, equipe). Só lê: nunca mexe na Meta. O corte é aqui no servidor, em cada ferramenta, e não no texto.
+const MCP_SO_TRAFEGO = ['como_esta_hoje', 'criativos_que_vendem', 'campanhas_da_meta', 'analise_da_campanha', 'vendas_recentes'];
+const _mcpSoTrafego = tk => !!(tk && tk.escopo === 'trafego');
+// os projetos com tráfego: os de Projetos › Integrações com conta da Meta, e os dashboards da Utmify
+function _mcpProjetosTrafego(db) {
+  const l = [], tem = n => l.some(x => _nrm(x) === _nrm(n));
+  try { _metaProjetosDaFonte(db).forEach(p => { if (p && !tem(p)) l.push(p); }); } catch (e) {}
+  (((_utmifyMcpCfg(db) || {}).dashboards) || []).forEach(d => { const n = String((d && d.nome) || '').trim(); if (n && !tem(n)) l.push(n); });
+  return l.sort((a, b) => a.localeCompare(b));
+}
+// sem a Meta, o projeto vira o dashboard da Utmify, e só se estiver entre os ativos: um id que não está na lista
+// faria o filtro devolver todos os projetos
+async function _mcpDashDoProjeto(projeto) {
+  let lista = [];
+  try { lista = (await _utmifyDashboardsAtivos()).lista || []; } catch (e) {}
+  const d = lista.find(x => _nrm(x.nome) === _nrm(projeto));
+  if (!d) throw new Error('o projeto ' + projeto + ' ainda não tem números de tráfego aqui');
+  return String(d.id);
+}
+// quais campanhas são do projeto da chave: pela conta e pela regra de Projetos › Integrações (Meta) ou pelo dashboard (Utmify)
+function _mcpCampanhaDaChave(tk, db) {
+  if (!_mcpSoTrafego(tk)) return () => true;
+  const e = _escopoDe(db, { cargo: 'Sócio', projetos: [tk.projeto] });
+  return id => _limCampanha(String(id || ''), '', e, db);
+}
+// as vendas pagas mais recentes das campanhas do projeto, sem dado de quem comprou
+function _mcpVendasDoProjeto(tk, a, db) {
+  if (!_pessoas()) return 'A base de vendas não abriu neste servidor.';
+  const lim = Math.min(60, Math.max(5, Number(a.limite) || 20)), dele = _mcpCampanhaDaChave(tk, db), nomes = _metaNomesCamp(), ok = {};
+  const linhas = _q('SELECT valor, produto, cred_camp, camp, cred_cont, cont, em FROM pedidos WHERE em>=? AND pago=1 AND estorno=0 ORDER BY em DESC LIMIT 3000').all(Date.now() - 3 * 86400000);
+  const saida = [];
+  for (const p of linhas) {
+    const id = _idDaCampUtm(p.cred_camp) || _idDaCampUtm(p.camp);
+    if (!id) continue;
+    if (ok[id] === undefined) ok[id] = dele(id);
+    if (!ok[id]) continue;
+    const h = new Date(p.em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+    const camp = nomes[id] || _semId(p.cred_camp || p.camp) || id, anuncio = _semId(p.cred_camp ? p.cred_cont : p.cont);
+    saida.push('· ' + h + '  Venda aprovada · ' + _mcpBrl(p.valor) + (p.produto ? ' · ' + p.produto : '') + '  —  ' + camp + (anuncio ? ' · ' + anuncio : ''));
+    if (saida.length >= lim) break;
+  }
+  return saida.length ? 'VENDAS DO PROJETO ' + tk.projeto + ' (últimos 3 dias)\n\n' + saida.join('\n') : 'Nenhuma venda do projeto ' + tk.projeto + ' nos últimos 3 dias.';
+}
+// chama uma rota da análise como função (a mesma conta da tela), sem passar pelo login: quem chama já conferiu o acesso
+function _mcpRota(fn, query, extra) {
+  return new Promise((ok, falha) => {
+    let st = 200;
+    const res = { status(c) { st = c; return res; }, json(d) { if (st >= 400) falha(new Error((d && d.error) || 'não consegui ler a campanha')); else ok(d); return res; } };
+    Promise.resolve(fn({ query, user: { cargo: 'Diretoria' }, headers: {}, body: {} }, res, extra)).catch(falha);
+  });
+}
+const _mcpRoas = (f, g) => g > 0 ? (f / g).toFixed(2).replace('.', ',') + 'x' : '—';
+const _mcpDdMm = d => String(d || '').split('-').reverse().slice(0, 2).join('/');
+const _MCP_CAMPO = { orcamento: 'orçamento', orc: 'orçamento', status: 'situação', orc_conjunto: 'orçamento do conjunto', status_conjunto: 'situação do conjunto', status_anuncio: 'situação do anúncio' };
+async function _mcpAnaliseCampanha(a, tk) {
+  const db = readDB(), pelaMeta = _gastoPelaMeta(), dele = _mcpCampanhaDaChave(tk, db);
+  const per = (a.periodo || a.de) ? _mcpPeriodo(a) : _mcpPeriodo({ periodo: '7d' });
+  let id = String(a.campanha || '').trim();
+  if (!/^\d{6,}$/.test(id)) {
+    // pelo nome: as campanhas que a SCALROI viu nos últimos 30 dias (Meta; sem ela, a Utmify)
+    const busca = _nrm(id);
+    if (!busca) throw new Error('diga a campanha: o id (de campanhas_da_meta) ou parte do nome');
+    const achadas = new Map();
+    if (_pessoas()) Object.entries(_metaNomesCamp()).forEach(([cid, n]) => { if (_nrm(n).includes(busca)) achadas.set(cid, n); });
+    _listaSe(db.store[KEY_METRICAS]).forEach(l => { if (l && l.fonte === 'utmify' && l.campanhaId && _nrm(l.campanha).includes(busca)) achadas.set(String(l.campanhaId), l.campanha); });
+    const lista = [...achadas.entries()].filter(([cid]) => dele(cid));
+    if (!lista.length) throw new Error('nenhuma campanha com "' + id + '" no nome' + (_mcpSoTrafego(tk) ? ' no projeto ' + tk.projeto : ''));
+    if (lista.length > 1) return 'Achei ' + lista.length + ' campanhas com "' + id + '" no nome. Qual delas?\n' + lista.slice(0, 20).map(([cid, n]) => '• ' + n + ' (id ' + cid + ')').join('\n');
+    id = lista[0][0];
+  }
+  if (!dele(id)) throw new Error('esta chave só abre as campanhas do projeto ' + tk.projeto);
+  const d = await _mcpRota(_rotaCampanha, { id, de: per.de, ate: per.ate }, pelaMeta);
+  const m = d.campanha || {}, t = d.tmx || {}, fat = Number(t.faturamento) || 0, vendas = Number(t.vendas) || 0, g = Number(m.gasto) || 0, imp = Number(m.imp) || 0, cl = Number(m.cliques) || 0;
+  const orc = m.orc != null ? _mcpBrl(m.orc) + (m.orcVida ? ' no total' : ' por dia') : 'nos conjuntos';
+  let txt = 'CAMPANHA ' + (m.nome || id) + ' (id ' + id + ')\n' +
+    'Conta ' + (m.conta || '?') + ' · ' + (_MCP_SITUACAO[m.status] || m.status || '?') + ' · orçamento ' + orc + (m.criada ? ' · criada em ' + _mcpDdMm(m.criada) + '/' + String(m.criada).slice(0, 4) : '') + '\n' +
+    'Período: ' + per.rotulo + '\n\n' +
+    'Gasto:        ' + _mcpBrl(g) + '\n' +
+    'Vendas:       ' + _mcpNum(vendas) + ' (as da SCALROI, pelo id da campanha na UTM)\n' +
+    'Faturamento:  ' + _mcpBrl(fat) + ' (bruto)\n' +
+    'ROAS:         ' + _mcpRoas(fat, g) + '\n' +
+    'CPA:          ' + (vendas ? _mcpBrl(g / vendas) : '—') + '\n' +
+    'Lucro:        ' + _mcpBrl(fat - g) + ' (faturamento − gasto)\n' +
+    'Impressões ' + _mcpNum(imp) + ' · CPM ' + (imp ? _mcpBrl(g / imp * 1000) : '—') + ' · cliques no link ' + _mcpNum(cl) + ' · CTR ' + (imp ? _mcpPct(cl / imp, 2) : '—') + ' · CPC ' + (cl ? _mcpBrl(g / cl) : '—') +
+    (m.freq ? ' · frequência ' + Number(m.freq).toFixed(2).replace('.', ',') : '') + '\n' +
+    'Pelo pixel da SCALROI: ' + _mcpNum(t.visitas) + ' visitas · ' + _mcpNum(t.ck) + ' checkouts' + (t.visitas ? ' (' + _mcpPct((t.ck || 0) / t.visitas) + ')' : '') + (m.ic ? ' · checkouts na Meta ' + _mcpNum(m.ic) : '') + '\n';
+  const dias = (d.porDia || []).filter(x => x.gasto || x.vendasTmx);
+  if (dias.length) txt += '\nDIA A DIA (7 dias até ' + _mcpDdMm(per.ate) + ')\n' + dias.map(x => '· ' + _mcpDdMm(x.dia) + '  gasto ' + _mcpBrl(x.gasto) + ' · ' + _mcpNum(x.vendasTmx) + ' vendas · ' + _mcpBrl(x.fatTmx) + ' · ROAS ' + _mcpRoas(x.fatTmx || 0, x.gasto || 0)).join('\n') + '\n';
+  if (pelaMeta) {
+    const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(a.dia || '')) ? a.dia : per.ate, h = _campanhaHoras(id, dia, true);
+    let sg = 0, sf = 0;
+    const horas = [];
+    for (let i = 0; i <= h.ateHora; i++) {
+      sg += h.gasto[i] || 0; sf += (h.fat && h.fat[i]) || 0;
+      if (h.gasto[i] || h.vendas[i]) horas.push('· ' + String(i).padStart(2, '0') + 'h  gasto ' + _mcpBrl(h.gasto[i]) + ' · ' + h.vendas[i] + ' vendas · ' + _mcpBrl((h.fat && h.fat[i]) || 0) + ' · ROAS somado ' + _mcpRoas(sf, sg));
+    }
+    txt += '\nHORA A HORA (' + _mcpDdMm(h.dia) + ')\n' + (horas.length ? horas.join('\n') : '· a Meta ainda não mandou as horas deste dia') + '\n';
+  }
+  const ads = (d.anuncios || []).filter(x => x.gasto || x.vendasTmx);
+  if (pelaMeta && ads.length && _pessoas()) {
+    // conjuntos: soma dos anúncios de cada um (a Meta diz de que conjunto é cada anúncio)
+    const doAd = {}, conj = {};
+    _q('SELECT id, conj FROM meta_ad WHERE camp=?').all(id).forEach(x => { doAd[x.id] = x.conj; });
+    _q('SELECT DISTINCT id, conj FROM meta_ad_dia WHERE camp=?').all(id).forEach(x => { if (!doAd[x.id]) doAd[x.id] = x.conj; });
+    const nomeConj = {};
+    _q('SELECT id, nome, efetivo, status FROM meta_conj WHERE camp=?').all(id).forEach(x => { nomeConj[x.id] = x; });
+    ads.forEach(x => { const c = doAd[x.id]; if (!c) return; const k = conj[c] || (conj[c] = { gasto: 0, vendas: 0, fat: 0 }); k.gasto += x.gasto || 0; k.vendas += x.vendasTmx || 0; k.fat += x.fatTmx || 0; });
+    const cs = Object.entries(conj).sort((p, q) => q[1].vendas - p[1].vendas || q[1].gasto - p[1].gasto);
+    if (cs.length) txt += '\nCONJUNTOS\n' + cs.slice(0, 10).map(([cid, k]) => { const n = nomeConj[cid] || {};
+      return '· ' + (n.nome || 'conjunto ' + cid) + ' (id ' + cid + ')' + (n.efetivo || n.status ? ' · ' + (_MCP_SITUACAO[n.efetivo || n.status] || n.efetivo || n.status) : '') +
+        ' · gasto ' + _mcpBrl(k.gasto) + ' · ' + k.vendas + ' vendas · ' + _mcpBrl(k.fat) + ' · ROAS ' + _mcpRoas(k.fat, k.gasto); }).join('\n') + '\n';
+  }
+  if (ads.length) txt += '\nANÚNCIOS (mais vendas primeiro)\n' + ads.slice(0, 12).map(x =>
+    '· ' + (x.nome || x.id) + (x.status ? ' · ' + (_MCP_SITUACAO[x.status] || x.status) : '') + ' · gasto ' + _mcpBrl(x.gasto) + ' · ' + _mcpNum(x.vendasTmx) + ' vendas · ' + _mcpBrl(x.fatTmx) +
+    ' · ROAS ' + _mcpRoas(x.fatTmx || 0, x.gasto || 0) + (x.ctr != null ? ' · CTR ' + _mcpPct(x.ctr, 2) : '') + (x.visitas ? ' · ' + x.visitas + ' visitas, ' + (x.checkouts || 0) + ' checkouts' : '')).join('\n') +
+    (ads.length > 12 ? '\n(mais ' + (ads.length - 12) + ' anúncios)' : '') + '\n';
+  const mud = (d.mudancas || []).slice(-12);
+  if (mud.length) txt += '\nMUDANÇAS\n' + mud.map(x => {
+    const v = s => (/^-?\d+(\.\d+)?$/.test(String(s == null ? '' : s)) ? _mcpBrl(s) : (_MCP_SITUACAO[s] || s || '—'));
+    return '· ' + new Date(x.em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '  ' +
+      (_MCP_CAMPO[x.campo] || x.campo) + (x.nome ? ' de ' + x.nome : '') + ': ' + v(x.de) + ' → ' + v(x.para);
+  }).join('\n') + '\n';
+  if (d.erroAoVivo) txt += '\nAviso: ' + d.erroAoVivo + '\n';
+  return txt;
 }
 function _mcpNomeServidor() {
   return SOU_TMX ? 'Central TMX' : 'TMX · ' + (_empresaInfo().nome || EMPRESA_MOTOR);
@@ -25755,16 +25917,30 @@ async function _mcpMeta(nome, a, tk) {
       c.g3 += l.gasto || 0; c.compras += l.compras || 0; if (l.dia === hoje) c.hoje += l.gasto || 0;
     });
     let lista = Object.values(porId);
+    // chave só do tráfego: só as campanhas do projeto dela
+    if (_mcpSoTrafego(tk)) { const db = readDB(), pj = _metaProjDe(db, tk.projeto), doProj = pj ? _metaDoProjetoFn(db, pj) : () => false; lista = lista.filter(c => doProj(c.conta, c.id, c.nome)); }
     const busca = String(a.busca || '').toLowerCase().trim();
     if (busca) lista = lista.filter(c => String(c.nome || '').toLowerCase().includes(busca));
     if (a.so_ativas) lista = lista.filter(c => c.status === 'ACTIVE');
+    if (!lista.length) return _mcpSoTrafego(tk) ? 'Nenhuma campanha do projeto ' + tk.projeto + ' na Meta nos últimos 3 dias' + (busca ? ' com "' + a.busca + '" no nome' : '') + '.' : 'Nenhuma campanha da Meta com esse filtro nos últimos 3 dias.';
+    // vendas e faturamento da SCALROI de cada campanha (o id da campanha na UTM, a de crédito primeiro), como na análise
+    const ini = Date.parse(hoje + 'T00:00:00-03:00');
+    _q('SELECT valor, cred_camp, camp, em FROM pedidos WHERE em>=? AND pago=1 AND estorno=0 AND renovacao=0').all(Date.parse(_diaBR(Date.now() - 2 * 86400000) + 'T00:00:00-03:00')).forEach(p => {
+      const c = porId[_idDaCampUtm(p.cred_camp) || _idDaCampUtm(p.camp)];
+      if (!c) return;
+      const v = Number(p.valor) || 0;
+      c.v3 = (c.v3 || 0) + 1; c.f3 = (c.f3 || 0) + v;
+      if (p.em >= ini) { c.vh = (c.vh || 0) + 1; c.fh = (c.fh || 0) + v; }
+    });
     lista.sort((x, y) => y.hoje - x.hoje || y.g3 - x.g3);
     const nomes = _contaNomes(), lim = Math.min(Math.max(Number(a.limite) || 30, 1), 100);
-    return [lista.length + ' campanha(s)' + (lista.length > lim ? ', mostrando ' + lim : '') + ':'].concat(lista.slice(0, lim).map(c =>
+    return [lista.length + ' campanha(s)' + (_mcpSoTrafego(tk) ? ' do projeto ' + tk.projeto : '') + (lista.length > lim ? ', mostrando ' + lim : '') + ':'].concat(lista.slice(0, lim).map(c =>
       '• ' + c.nome + ' (id ' + c.id + ') · conta ' + (nomes[c.conta] || c.conta) + ' · ' + (_MCP_SITUACAO[c.status] || c.status || '?') +
       ' · orçamento ' + (c.orc ? _mcpBrl(c.orc) + ' por dia' : c.orcVida ? _mcpBrl(c.orcVida) + ' no total' : 'nos conjuntos') +
-      ' · gasto hoje ' + _mcpBrl(c.hoje) + ' · 3 dias ' + _mcpBrl(c.g3) + ' · compras na Meta em 3 dias ' + c.compras)).join('\n') +
-      (tk.podeMeta ? '' : '\n\nEste token só lê. Para o Claude pausar, ativar ou mudar orçamento, a Diretoria liga "Pode mexer na Meta" no token em Configurações › Conexões › Acesso por API.');
+      ' · gasto hoje ' + _mcpBrl(c.hoje) + ', ' + (c.vh || 0) + ' vendas, ' + _mcpBrl(c.fh || 0) + ', ROAS ' + _mcpRoas(c.fh || 0, c.hoje) +
+      ' · gasto em 3 dias ' + _mcpBrl(c.g3) + ', ' + (c.v3 || 0) + ' vendas, ' + _mcpBrl(c.f3 || 0) + ', ROAS ' + _mcpRoas(c.f3 || 0, c.g3) + ' · compras na Meta em 3 dias ' + c.compras)).join('\n') +
+      (_mcpSoTrafego(tk) ? '\n\nPara ver uma campanha a fundo (dia a dia, hora a hora, conjuntos e anúncios), use analise_da_campanha com o id. Esta chave só lê.'
+        : '\n\nPara ver uma campanha a fundo, use analise_da_campanha com o id.' + (tk.podeMeta ? '' : ' Este token só lê. Para o Claude pausar, ativar ou mudar orçamento, a Diretoria liga "Pode mexer na Meta" no token em Configurações › Conexões › Acesso por API.'));
   }
   if (nome === 'estrutura_da_campanha') {
     const e = await _metaEstrutura(a.campanha), c = e.campanha;
@@ -25789,6 +25965,14 @@ async function _mcpMeta(nome, a, tk) {
 
 async function _mcpExecutar(nome, a, tk) {
   a = a || {};
+  if (_mcpSoTrafego(tk)) {
+    // a lista já esconde o resto; isto aqui garante, e o projeto é sempre o da chave, nunca o que o Claude mandar
+    if (!MCP_SO_TRAFEGO.includes(nome)) throw new Error('esta chave só abre o tráfego do projeto ' + tk.projeto);
+    a = Object.assign({}, a);
+    if (nome === 'como_esta_hoje' || nome === 'criativos_que_vendem') a.projeto = _gastoPelaMeta() ? tk.projeto : await _mcpDashDoProjeto(tk.projeto);
+    if (nome === 'vendas_recentes') return _mcpVendasDoProjeto(tk, a, readDB());
+  }
+  if (nome === 'analise_da_campanha') return _mcpAnaliseCampanha(a, tk);
   if (nome.indexOf('spy_') === 0 && typeof _spyApi !== 'undefined' && _spyApi) { const r = await _spyApi.mcp(nome, a, tk); if (r !== null) return r; }
   if (tk && ['campanhas_da_meta', 'estrutura_da_campanha', 'pausar_ou_ativar', 'mudar_orcamento'].includes(nome)) {
     try { return await _mcpMeta(nome, a, tk); }
@@ -26148,7 +26332,10 @@ app.post('/mcp', express.json({ limit: '1mb' }), async (req, res) => {
       return res.json({ jsonrpc: '2.0', id, result: { protocolVersion: MCP_PROTOCOLO,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: _mcpNomeServidor(), version: '1.0.0' },
-        instructions: 'Dados da operação ' + quem + ': vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. ' + (tk.podeMeta ? 'Este token também pausa, ativa e muda orçamento na Meta: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar.' : 'Somente leitura.') +
+        instructions: _mcpSoTrafego(tk)
+          ? 'Tráfego do projeto ' + tk.projeto + ' ' + quem + ': investimento, vendas, faturamento, ROAS, as campanhas da Meta com a análise de cada uma, os anúncios e as vendas recentes. ' +
+            'Esta chave só lê e só abre esse projeto: se pedirem outro projeto, arquivos, funis, VSL ou mudanças na Meta, explique que esta chave não abre isso. Todos os valores em reais e as datas no fuso de Brasília.'
+          : 'Dados da operação ' + quem + ': vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. ' + (tk.podeMeta ? 'Este token também pausa, ativa e muda orçamento na Meta: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar.' : 'Somente leitura.') +
           ' Exceção: no Spy de anúncios (ferramentas spy_*) você grava o que leu na Biblioteca de Anúncios (coletas, funis, rodadas), etiquetas, bibliotecas e nichos.' + ' Todos os valores em reais e as datas no fuso de Brasília.' } });
     }
     if (metodo.indexOf('notifications/') === 0) return res.status(202).end();

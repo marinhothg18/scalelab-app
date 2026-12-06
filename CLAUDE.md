@@ -107,6 +107,13 @@ Regras:
   Empresa bloqueada perde MCP e API junto com o app (`_RE_API_EMPRESA` na portaria). Configurações ›
   Conexões › Acesso por API mostra o endereço com `urlPublica('/mcp')` e o passo a passo do Claude.
   `test/mcp-empresa.test.js`.
+- **Chave só do tráfego de um projeto** (06/12/2026): no mesmo Acesso por API, "Só o tráfego de um projeto" grava
+  `escopo:'trafego'` e `projeto` no token (projetos de `_mcpProjetosTrafego`: Integrações com conta da Meta + dashboards
+  da Utmify). O MCP dela lista só `MCP_SO_TRAFEGO` (resumo, campanhas, `analise_da_campanha`, anúncios, vendas recentes),
+  sem o campo `projeto`; `_mcpExecutar` força o projeto da chave e `_mcpCampanhaDaChave` (o `_limCampanha` do Sócio
+  por projeto) recusa campanha de outro projeto. Nunca mexe na Meta (`/api/tokens/permissao` recusa) e a API v1 recusa
+  com `CHAVE_SO_TRAFEGO`. Sem a Meta, o projeto vira o dashboard da Utmify só se estiver entre os ativos
+  (`_filtrarProjeto` devolve todos quando não acha). `test/mcp-trafego.test.js`.
 - `test/multiempresa.test.js` sobe TMX + 2 empresas numa pasta temporária e prova o isolamento.
 - **Cadastro do cliente por convite** (`/cadastro?c=cv_…`, `public/cadastro.html`): a Diretoria da TMX gera o
   link em `POST /api/plataforma/convites` (vale uma vez, vence em 7 dias, só o hash fica em `convites` no

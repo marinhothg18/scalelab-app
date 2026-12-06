@@ -5625,6 +5625,26 @@ body.light-mode #spy-app{--sp-roxo:#7C3AED;--sp-verde:#16A34A;--sp-verm:#DC2626;
             <input id="api-token-nome" placeholder="Nome do token (ex: Agente Claude)" style="flex:1;background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--text);outline:none;">
             <button onclick="gerarApiToken()" class="btn btn-primary" style="font-size:13px;white-space:nowrap;">+ Gerar Token</button>
           </div>
+          <!-- Chave só do tráfego de um projeto (06/12/2026) -->
+          <div style="font-size:12px;font-weight:600;margin-bottom:6px;">O que a chave abre</div>
+          <div style="display:grid;gap:8px;margin-bottom:16px;">
+            <label id="api-op-tudo" style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;">
+              <input type="radio" name="api-abre" value="tudo" checked onchange="apiEscopoMudou()" style="margin-top:3px;">
+              <span><b style="font-size:13px;display:block;">Tudo da empresa</b><span style="font-size:12px;color:var(--text2);">Todos os projetos, arquivos, funis, quiz, VSL e Ad Library.</span></span>
+            </label>
+            <label id="api-op-trafego" style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;">
+              <input type="radio" name="api-abre" value="trafego" onchange="apiEscopoMudou()" style="margin-top:3px;">
+              <span><b style="font-size:13px;display:block;">Só o tráfego de um projeto</b><span style="font-size:12px;color:var(--text2);">Pra mandar a quem cuida do tráfego sem abrir o resto.</span></span>
+            </label>
+            <div id="api-trafego-box" style="display:none;padding:14px;border-radius:10px;background:var(--bg3);border:1px dashed var(--border);">
+              <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Projeto</div>
+              <select id="api-token-projeto" style="width:100%;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--text);"><option value="">Carregando…</option></select>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px;font-size:12px;color:var(--text2);">
+                <div><div style="font-weight:700;color:var(--text);margin-bottom:4px;">Vê, só deste projeto</div>✓ Investimento, faturamento, vendas, ROAS, CPA e lucro<br>✓ As campanhas da Meta, com situação e orçamento<br>✓ A análise de cada campanha: dia a dia, hora a hora, conjuntos e anúncios<br>✓ Os anúncios que mais vendem<br>✓ As vendas que acabaram de cair, sem o nome de quem comprou</div>
+                <div><div style="font-weight:700;color:var(--text);margin-bottom:4px;">Não vê</div>✕ Os outros projetos<br>✕ Arquivos e copies<br>✕ Funil, quiz e VSL<br>✕ Ad Library<br>✕ Financeiro, equipe e demandas<br>✕ Não muda nada na Meta: só lê</div>
+              </div>
+            </div>
+          </div>
           <div id="api-token-result" style="display:none;background:#FFFBEB;border:1px solid #F59E0B;border-radius:8px;padding:14px;margin-bottom:16px;">
             <div style="font-size:12px;font-weight:700;color:#92400E;margin-bottom:6px;">⚠️ COPIE E GUARDE ESTE TOKEN AGORA — ele não será exibido novamente!</div>
             <code id="api-token-value" style="font-size:13px;word-break:break-all;color:#1F2937;background:#FEF3C7;padding:6px 10px;border-radius:6px;display:block;margin-bottom:8px;"></code>
@@ -31633,13 +31653,35 @@ let adsTrueICs = 0;       // ICs reais contados do /conversions (mesma fonte do 
 let adsLoadSeq = 0;       // token anti-corrida: só o load mais recente aplica resultado
 
 // ── API TOKENS MANAGEMENT ──
+// "Só o tráfego de um projeto": mostra a escolha do projeto e o que a chave vê
+function apiEscopoTrafego(){ var r = document.querySelector('input[name="api-abre"]:checked'); return !!(r && r.value === 'trafego'); }
+function apiEscopoMudou(){
+  var traf = apiEscopoTrafego();
+  var box = document.getElementById('api-trafego-box'); if(box) box.style.display = traf ? '' : 'none';
+  [['api-op-tudo', !traf], ['api-op-trafego', traf]].forEach(function(p){ var el = document.getElementById(p[0]); if(el) el.style.borderColor = p[1] ? 'var(--accent)' : 'var(--border)'; });
+  if(traf) apiCarregarProjetos();
+}
+function apiCarregarProjetos(){
+  var sel = document.getElementById('api-token-projeto'); if(!sel) return;
+  fetch(API_BASE+'/api/tokens/projetos').then(function(r){ return r.json(); }).then(function(d){
+    var ps = (d && d.projetos) || [], atual = sel.value;
+    sel.innerHTML = ps.length ? '<option value="">Escolha o projeto</option>' + ps.map(function(p){ return '<option value="'+_cfgEsc(p)+'"'+(p === atual ? ' selected' : '')+'>'+_cfgEsc(p)+'</option>'; }).join('')
+      : '<option value="">Nenhum projeto com tráfego. Ligue as contas em Projetos › Integrações.</option>';
+  }).catch(function(){ sel.innerHTML = '<option value="">Não consegui carregar os projetos</option>'; });
+}
 function gerarApiToken(){
   var nome = document.getElementById('api-token-nome').value.trim();
   if(!nome){ alert('Digite o nome do token.'); return; }
   var userId = currentUser ? currentUser.id : 'sistema';
+  var corpo = { nome: nome, userId: userId };
+  if(apiEscopoTrafego()){
+    var pj = (document.getElementById('api-token-projeto') || {}).value || '';
+    if(!pj){ tmxAviso('Escolha o projeto da chave.'); return; }
+    corpo.escopo = 'trafego'; corpo.projeto = pj;
+  }
   fetch(API_BASE+'/api/tokens/generate', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({nome, userId})
+    body: JSON.stringify(corpo)
   }).then(r=>r.json()).then(data=>{
     if(data.token){
       document.getElementById('api-token-result').style.display = 'block';
@@ -31696,12 +31738,14 @@ function renderApiTokens(){
       tokens.forEach(function(t){
         var statusBadge = t.ativo ? '<span style="color:#22C55E;font-weight:700;">● Ativo</span>' : '<span style="color:#EF4444;font-weight:700;">● Revogado</span>';
         h += '<tr style="border-bottom:1px solid var(--border);">';
-        h += '<td style="padding:8px;font-weight:600;">'+_cfgEsc(t.nome)+' '+statusBadge+'</td>';
+        // chave só do tráfego: o selo diz de que projeto é, e ela nunca mexe na Meta
+        var soTraf = t.escopo === 'trafego';
+        h += '<td style="padding:8px;font-weight:600;">'+_cfgEsc(t.nome)+' '+statusBadge+(soTraf ? '<div style="margin-top:3px;"><span style="display:inline-block;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent);">Só tráfego · '+_cfgEsc(t.projeto || '')+'</span></div>' : '')+'</td>';
         h += '<td style="padding:8px;"><code style="background:var(--bg3);padding:2px 6px;border-radius:4px;font-size:11px;">'+_cfgEsc(t.preview)+'</code></td>';
         h += '<td style="padding:8px;color:var(--text2);">'+new Date(t.criado).toLocaleDateString('pt-BR')+'</td>';
         h += '<td style="padding:8px;color:var(--text2);">'+(t.ultimoUso ? new Date(t.ultimoUso).toLocaleString('pt-BR') : '—')+'</td>';
         h += '<td style="padding:8px;text-align:right;font-weight:600;">'+t.totalReqs+'</td>';
-        h += '<td style="padding:8px;">'+(t.ativo ? '<button onclick="tokenMexeMeta('+t.id+','+(t.podeMeta ? 'false' : 'true')+')" title="'+(t.podeMeta ? 'Clique para o token voltar a só ler' : 'Clique para o Claude poder pausar, ativar e mudar orçamento')+'" style="background:'+(t.podeMeta ? 'rgba(245,158,11,.15)' : 'var(--bg3)')+';color:'+(t.podeMeta ? '#B45309' : 'var(--text2)')+';border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">'+(t.podeMeta ? 'Pausa e muda orçamento' : 'Só lê')+'</button>' : '—')+'</td>';
+        h += '<td style="padding:8px;">'+(t.ativo && soTraf ? '<span style="font-size:11px;color:var(--text2);font-weight:600;" title="A chave só do tráfego nunca mexe na Meta">Só lê</span>' : t.ativo ? '<button onclick="tokenMexeMeta('+t.id+','+(t.podeMeta ? 'false' : 'true')+')" title="'+(t.podeMeta ? 'Clique para o token voltar a só ler' : 'Clique para o Claude poder pausar, ativar e mudar orçamento')+'" style="background:'+(t.podeMeta ? 'rgba(245,158,11,.15)' : 'var(--bg3)')+';color:'+(t.podeMeta ? '#B45309' : 'var(--text2)')+';border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">'+(t.podeMeta ? 'Pausa e muda orçamento' : 'Só lê')+'</button>' : '—')+'</td>';
         h += '<td style="padding:8px;">'+(t.ativo?'<button onclick="revogarApiToken('+t.id+')" style="background:#EF4444;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">Revogar</button>':'')+'</td>';
         h += '</tr>';
       });
