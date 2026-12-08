@@ -17498,15 +17498,22 @@ app.post('/api/pessoa/:id/interno', authNegocio, (req, res) => {
 // vivia em Métricas de Ads, sem ligação nenhuma com o funil.
 // ══════════════════════════════════════════════════════
 // Gasto por campanha e por dia, guardado aqui: dia fechado não é buscado de
-// novo; hoje e ontem são relidos a cada 10 min (a Meta fecha o dia atrasada).
+// novo pela Utmify; hoje e ontem são relidos a cada 10 min (a Meta fecha o dia atrasada). Pela Meta, veja abaixo.
 async function _campDia(dia, projetoId, podeBuscar) {
   const proj = String(projetoId || '');
   const ok = _q('SELECT em FROM camp_dia_ok WHERE dia=? AND projeto=?').get(dia, proj);
-  const recente = dia >= _diaBR(Date.now() - 86400000);
-  const precisa = !ok || (recente && Date.now() - ok.em > 10 * 60000);
+  const recente = dia >= _diaBR(Date.now() - 86400000), pelaMeta = _gastoPelaMeta();
+  let precisa = !ok || (recente && Date.now() - ok.em > 10 * 60000);
+  // Pela Meta, a cópia do dia é refeita sempre que a Meta trouxe número mais novo que ela. Sem isso, a cópia tirada no
+  // meio do dia ficava pra sempre se ninguém abrisse a tela depois que o dia fechou: em 04 e 05/12 o Resultado do funil
+  // do CONCURSO ficou R$ 5.157 abaixo da Análise de tráfego (08/12/2026).
+  if (!precisa && pelaMeta) {
+    const m = _q('SELECT MAX(em) em FROM meta_camp_dia WHERE dia=?').get(dia);
+    if (m && m.em && m.em > ok.em) precisa = true;
+  }
   const arquivo = () => _q('SELECT * FROM camp_dia WHERE dia=? AND projeto=?').all(dia, proj);
   if (!precisa) return { linhas: arquivo(), buscou: false };
-  if (_gastoPelaMeta()) {
+  if (pelaMeta) {
     // pela Meta é uma leitura daqui mesmo: não gasta busca nem depende da Utmify
     try {
       const db = readDB(), pj = _metaProjOuNada(db, proj), doProj = _metaDoProjetoFn(db, pj), dbP = _pessoas();
