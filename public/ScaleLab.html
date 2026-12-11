@@ -9938,6 +9938,9 @@ function _spyLigado(){ return typeof SpyLink !== 'undefined'; }   // toda empres
 function _spyEmpresa(){ return !(typeof tmxEhTmx === 'function' && tmxEhTmx()); }   // empresa cliente (não a TMX)
 function _spyDono(){ return !!(_spyPainel ? _spyPainel.dono : _spyEmpresa() ? (currentUser && currentUser.cargo === 'Diretoria') : (typeof _ehDonoDoProtocolo === 'function' && _ehDonoDoProtocolo(currentUser))); }
 function _spyE(s){ return _esc(s); }
+// endereço de concorrente que dá pra abrir: o anúncio às vezes guarda sem o https:// (vira link quebrado) e nunca aceita outro esquema
+function _spyUrl(u){ u = String(u || '').trim(); if(/^https?:\/\//i.test(u)) return u; return /^[a-z0-9-]+(\.[a-z0-9-]+)+([\/?#:]|$)/i.test(u) ? 'https://'+u : ''; }
+function _spyLinkFora(u, texto, estilo){ var url = _spyUrl(u); return url ? '<a href="'+_spyE(url)+'" target="_blank" rel="noopener noreferrer" title="'+_spyE(url)+'"'+(estilo ? ' style="'+estilo+'"' : '')+'>'+texto+'</a>' : texto; }
 function _spyEl(){ return document.getElementById('spy-app'); }
 function _spyAqui(){ return cur === 'adlibrary' && _spyLigado(); }
 async function _spyJson(url, metodo, corpo){
@@ -10170,6 +10173,9 @@ function spyHtmlBiblioteca(d){
       spyGrafico(sr)+'</div>';
   }
   var doms = Object.keys(d.dominios || {});
+  // cada domínio abre o endereço mais usado nos anúncios dele: clicou, caiu na VSL
+  var linkDom = function(x, estilo){ return _spyLinkFora((d.destinos || {})[x] || x, _spyE(x)+' ↗', estilo); };
+  var vslUrl = doms[0] ? _spyUrl((d.destinos || {})[doms[0]] || doms[0]) : '';
   var grade;
   if(!b.ultima_coleta_em) grade = '<div class="sp-vazio">Ainda sem coleta. A rotina do Claude abre esta biblioteca no Chrome e manda os anúncios'+(b.ouro ? ' (ouro: todo dia)' : '')+'.<br>Pra coletar agora, peça no chat do Claude: “coleta a biblioteca '+_spyE(b.nome)+' no Spy”.</div>';
   else if(_spy.bibAba === 'anuncios'){
@@ -10202,6 +10208,7 @@ function spyHtmlBiblioteca(d){
       ((d.paginas || []).length ? ' · Páginas: '+d.paginas.map(function(x){ return _spyE(x.nome)+' ('+x.n+')'; }).join(', ') : '')+'</div></div>'+
       '<div class="sp-lin">'+(b.ouro ? '<span class="sp-pill p-ouro">★ Ouro · coleta todo dia</span>' : '<button class="sp-btn sm" onclick="spyMudarBib(\''+b.id+'\',{ouro:true})">☆ Virar ouro</button>')+
       '<a class="sp-btn" href="'+_spyE(b.link)+'" target="_blank" rel="noopener">Abrir na Biblioteca</a>'+
+      (vslUrl ? '<a class="sp-btn" href="'+_spyE(vslUrl)+'" target="_blank" rel="noopener noreferrer" title="'+_spyE(vslUrl)+'">Abrir a VSL ↗</a>' : '')+
       (b.ultima_coleta_em ? '<button class="sp-btn pri" onclick="spyBaixarVideos(\''+b.id+'\')"'+(d.busca && d.busca.rodando && d.busca.desta ? ' disabled' : '')+'>'+(d.busca && d.busca.rodando && d.busca.desta ? 'Buscando vídeos…' : 'Baixar vídeos')+'</button>' : '')+'</div></div>'+
     (b.erro ? '<div class="sp-aviso">'+_spyE(b.erro)+'</div>' : '')+
     '<div class="sp-kpis">'+
@@ -10211,8 +10218,8 @@ function spyHtmlBiblioteca(d){
       '<div class="sp-card sp-kpi"><div class="l">Mais antigo no ar</div><div class="v">'+(k.mais_antigo_dias != null ? k.mais_antigo_dias+' dias' : '—')+'</div><div class="s">criativo ainda ativo</div></div>'+
     '</div>'+serie+
     (b.ultima_coleta_em ? '<div class="sp-card sp-lin" style="gap:22px;">'+
-      '<div style="flex:1 1 240px;min-width:0;"><div class="sp-pq sp-mut">Funil (domínio mais usado)</div><b style="word-break:break-all;">'+(doms[0] ? _spyE(doms[0])+' <span class="sp-pq sp-mut">('+d.dominios[doms[0]]+' anúncios)</span>' : '—')+'</b>'+
-        (doms.length > 1 ? '<div class="sp-pq sp-mut">Também: '+doms.slice(1, 5).map(function(x){ return _spyE(x)+' ('+d.dominios[x]+')'; }).join(', ')+'</div>' : '')+'</div>'+
+      '<div style="flex:1 1 240px;min-width:0;"><div class="sp-pq sp-mut">Funil (domínio mais usado)</div><b style="word-break:break-all;">'+(doms[0] ? linkDom(doms[0], 'color:var(--sp-verde);')+' <span class="sp-pq sp-mut">('+d.dominios[doms[0]]+' anúncios)</span>' : '—')+'</b>'+
+        (doms.length > 1 ? '<div class="sp-pq sp-mut">Também: '+doms.slice(1, 5).map(function(x){ return linkDom(x, 'color:var(--sp-verde);')+' ('+d.dominios[x]+')'; }).join(', ')+'</div>' : '')+'</div>'+
       '<div style="flex:1 1 240px;"><div class="sp-pq sp-mut">Vídeos</div><b>'+p.guardados+' de '+p.total+' guardados · '+p.transcritos+' transcritos</b>'+
         (p.pendentes ? '<div class="sp-pq sp-mut">Baixando e transcrevendo '+p.pendentes+'… a tela atualiza sozinha.</div>' : '')+
         (d.busca && d.busca.rodando && d.busca.desta ? '<div class="sp-pq sp-mut">Buscando no Facebook: '+d.busca.feitos+' de '+d.busca.total+' ('+d.busca.achados+' achados)… a tela atualiza sozinha.</div>'
@@ -10419,7 +10426,7 @@ function spyHtmlCriativo(c){
     '<div class="sp-split">'+
       '<div style="flex:1 1 260px;max-width:340px;display:flex;flex-direction:column;gap:12px;min-width:0;">'+midia+
         '<div class="sp-card"><b>Copy do anúncio</b><p style="margin:8px 0 0;line-height:20px;white-space:pre-wrap;">'+_spyE(c.copy || '(sem texto)')+'</p>'+(c.titulo ? '<p class="sp-pq sp-mut" style="margin:8px 0 0;">Título: '+_spyE(c.titulo)+'</p>' : '')+
-        '<p class="sp-pq sp-mut" style="margin:8px 0 0;word-break:break-all;">Destino: '+(c.destino ? '<a href="'+_spyE(c.destino)+'" target="_blank" rel="noopener" style="color:var(--sp-verde);">'+_spyE(c.dominio || c.destino)+'</a>' : '—')+'</p></div></div>'+
+        '<p class="sp-pq sp-mut" style="margin:8px 0 0;word-break:break-all;">Destino: '+(c.destino ? _spyLinkFora(c.destino, _spyE(c.dominio || c.destino)+' ↗', 'color:var(--sp-verde);') : '—')+'</p></div></div>'+
       '<div class="sp-card" style="flex:999 1 380px;min-width:0;display:flex;flex-direction:column;gap:12px;">'+
         '<div class="sp-lin sp-entre"><b>Transcrição com tempo</b>'+(c.transcricao && c.midia_status === 'ok' ? '<span class="sp-pq sp-mut">clique numa fala pra pular no vídeo</span>' : '')+'</div>'+
         '<div style="max-height:460px;overflow-y:auto;">'+_spyHtmlTranscricao(c)+'</div>'+
@@ -10456,7 +10463,38 @@ async function spyProcessarCri(){
   try{ var d = await _spyJson('/api/spy/criativos/'+encodeURIComponent(c.id)+'/processar', 'POST', {}); _avisoTela(d.motivo ? d.motivo : d.a_buscar ? 'Buscando este vídeo no Facebook: leva uns segundos' : 'Na fila: a tela atualiza sozinha'); _spyCri = null; spyRender(); }
   catch(e){ tmxAviso('Não consegui.\n\n'+e.message); }
 }
-function spyCopiarCopy(){ var c = _spyCri; if(!c) return; try{ navigator.clipboard.writeText(c.copy || '').then(function(){ _avisoTela('Copy copiada'); }, function(){ tmxAviso('Não deu pra copiar aqui.'); }); }catch(e){ tmxAviso('Não deu pra copiar aqui.'); } }
+// Copiar copy: a fala inteira do vídeo, na ordem, separada em gancho, corpo e CTA quando o corte existe, e depois o texto
+// do anúncio. Antes copiava só a legenda, que a maioria dos anúncios não tem: avisava "copiada" e ia vazio (11/12/2026).
+function _spyTextoCopy(c){
+  var blocos = [], tr = c.transcricao || null, segs = (tr && tr.segmentos) || [], partes = c.partes || [], fala = false;
+  var parteDe = function(s){ var m = (s.inicio_s + s.fim_s) / 2; return partes.find(function(p){ return m >= p.inicio_s && m < p.fim_s; }) || null; };
+  if(segs.length){
+    var atual = null, linhas = [];
+    var fecha = function(){ if(linhas.length > 1) blocos.push(linhas.join('\n')); };
+    segs.forEach(function(s){
+      var p = partes.length ? parteDe(s) : null, rot = p ? (SPY_PARTE[p.parte] ? SPY_PARTE[p.parte][0] : p.parte) : 'Fala do vídeo';
+      if(rot !== atual){ fecha(); linhas = [String(rot).toUpperCase()]; atual = rot; }
+      var t = String(s.texto || '').trim(); if(t) linhas.push(t);
+    });
+    fecha();
+  } else if(tr && String(tr.texto || '').trim()) blocos.push('FALA DO VÍDEO\n'+String(tr.texto).trim());
+  fala = blocos.length > 0;
+  var leg = String(c.copy || '').trim(), tit = String(c.titulo || '').trim();
+  if(leg || tit) blocos.push('TEXTO DO ANÚNCIO'+(leg ? '\n'+leg : '')+(tit ? '\nTítulo: '+tit : ''));
+  return { texto: blocos.join('\n\n'), fala: fala, legenda: !!(leg || tit) };
+}
+function _spyCopiar(texto, aviso){
+  var velho = function(){ var x = document.createElement('textarea'), ok = false; x.value = texto; x.setAttribute('readonly', ''); x.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+    document.body.appendChild(x); x.select(); try{ ok = document.execCommand('copy'); }catch(e){} x.remove();
+    if(ok) _avisoTela(aviso); else tmxAviso('Não deu pra copiar aqui.\n\nO navegador não deixou mexer na área de transferência.'); };
+  try{ if(navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(texto).then(function(){ _avisoTela(aviso); }, velho); else velho(); }catch(e){ velho(); }
+}
+function spyCopiarCopy(){
+  var c = _spyCri; if(!c) return;
+  var r = _spyTextoCopy(c);
+  if(!r.texto){ tmxAviso('Este anúncio ainda não tem texto salvo.\n\nA fala aparece aqui depois que o vídeo for baixado e transcrito.'); return; }
+  _spyCopiar(r.texto, 'Copy copiada: '+(r.fala ? 'a fala inteira do vídeo'+(r.legenda ? ' e o texto do anúncio' : '') : 'o texto do anúncio'));
+}
 
 // ══ Funis vigiados ══
 function spyVistaFunis(v){

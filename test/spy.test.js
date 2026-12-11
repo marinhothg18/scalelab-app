@@ -110,6 +110,9 @@ test('dia 1: a coleta grava página, copy, datas e destino, e junta o mesmo víd
   assert.strictEqual(v1.status, 'estavel');
   assert.deepStrictEqual(v1.paginas.sort(), ['Concursa EG', 'EG Raiz - I.A']);
   assert.deepStrictEqual([det.kpis.ads_ativos, det.kpis.criativos, det.kpis.mais_antigo_dias], [7, 4, 40]);
+  // cada domínio leva ao endereço mais usado nos anúncios dele (o botão Abrir a VSL); o 1001 roda em 2 cópias
+  assert.deepStrictEqual(Object.keys(det.destinos), Object.keys(det.dominios));
+  assert.strictEqual(det.destinos['concursa-paginas.vercel.app'], 'https://concursa-paginas.vercel.app/lote-00/?utm=1001');
   assert.strictEqual(det.criativos.find(c => c.inicio === '2026-11-16').status, 'novo');
   const c = N.detalheCriativo(v1.id);
   assert.strictEqual(c.midia_status, 'ok', c.midia_erro);

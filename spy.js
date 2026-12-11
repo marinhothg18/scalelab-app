@@ -1218,6 +1218,10 @@ function criarNucleo(o) {
     const dom = {};
     for (const r of q(`SELECT a.dominio d, SUM(a.quantidade) n FROM spy_anuncio_bib ab JOIN spy_anuncio a ON a.ad_archive_id=ab.ad_archive_id
       WHERE ab.biblioteca_id=? AND ab.ativo=1 AND a.dominio<>'' GROUP BY a.dominio ORDER BY n DESC`).all(bibId)) dom[r.d] = r.n;
+    // o endereço mais usado de cada domínio: o link que leva direto pra VSL (11/12/2026)
+    const destinos = {};
+    for (const r of q(`SELECT a.dominio d, a.link_destino u, SUM(a.quantidade) n FROM spy_anuncio_bib ab JOIN spy_anuncio a ON a.ad_archive_id=ab.ad_archive_id
+      WHERE ab.biblioteca_id=? AND ab.ativo=1 AND a.dominio<>'' AND a.link_destino<>'' GROUP BY a.dominio, a.link_destino ORDER BY n DESC`).all(bibId)) if (!destinos[r.d]) destinos[r.d] = r.u;
     const paginas = q(`SELECT a.page_name nome, SUM(a.quantidade) n FROM spy_anuncio_bib ab JOIN spy_anuncio a ON a.ad_archive_id=ab.ad_archive_id
       WHERE ab.biblioteca_id=? AND ab.ativo=1 GROUP BY a.page_name ORDER BY n DESC`).all(bibId);
     const fam = new Set(ativos.map(c => c.familia && c.familia.id).filter(Boolean));
@@ -1237,7 +1241,7 @@ function criarNucleo(o) {
         ativo: !!x.ativo, quantidade: x.quantidade, criativo_id: resolver(x.cid) }));
     return { biblioteca: bibPub(b), kpis: { ads_ativos: b.ads_ativos || 0, criativos: ativos.length, familias: fam.size,
       mais_antigo_dias: ativos.length ? Math.max.apply(null, ativos.map(c => c.dias_no_ar || 0)) : null },
-      serie: serieDe(bibId, 31), dominios: dom, paginas, funil_id: funil ? funil.id : null, processamento: proc, criativos, anuncios, raiox: raioxDe(criativos, diaBR(agoraMs)),
+      serie: serieDe(bibId, 31), dominios: dom, destinos, paginas, funil_id: funil ? funil.id : null, processamento: proc, criativos, anuncios, raiox: raioxDe(criativos, diaBR(agoraMs)),
       busca: Object.assign(estadoBusca(), { desta: busca.bib === bibId }), regra_video: (rg => ({ video_min_dias: rg.video_min_dias, video_min_copias: rg.video_min_copias, video_teto: rg.video_teto, texto: regraTexto() }))(regras()) };
   }
   function detalheCriativo(cid0) {
