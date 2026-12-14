@@ -101,6 +101,40 @@ var CSS = [
 '.qz-carga-item span{position:relative}',
 '.qz-carga-item.qz-cheio span{color:#fff}',
 '.qz-rodape{margin-top:6px;padding-top:12px;border-top:1px solid var(--q-linha);font-size:11px;line-height:1.5;color:var(--q-apoio);text-align:center;display:flex;flex-direction:column;gap:4px}',
+'.qz-avatar{grid-column:1/-1;justify-self:center;width:64px;height:64px;border-radius:50%;object-fit:cover;display:block;border:2px solid var(--q-cor);box-shadow:0 0 0 3px color-mix(in srgb,var(--q-cor) 20%,transparent),0 6px 18px rgba(0,0,0,.28);margin:6px 0 4px}',
+'.qz-partes{display:flex;gap:7px}',
+'.qz-partes i{flex:1;height:4px;border-radius:4px;background:var(--q-linha);transition:background .35s ease}',
+'.qz-partes i.qz-on{background:var(--q-cor);box-shadow:0 0 9px color-mix(in srgb,var(--q-cor) 55%,transparent)}',
+'.qz.qz-brilho{background:radial-gradient(440px 420px at 38% 190px,color-mix(in srgb,var(--q-cor) 24%,transparent),transparent 72%),radial-gradient(360px 320px at 24% calc(100% - 60px),color-mix(in srgb,var(--q-cor) 15%,transparent),transparent 72%),var(--q-fundo)}',
+'.qz-brilho button.qz-botao{font-weight:700}',
+'.qz-brilho .qz-botao:not(:disabled){box-shadow:0 8px 26px color-mix(in srgb,var(--q-cor) 42%,transparent)}',
+'.qz-ops.qz-fotos{display:grid;grid-template-columns:1fr 1fr;gap:11px}',
+'.qz-fotos .qz-op{position:relative;flex-direction:column;align-items:stretch;gap:0;padding:0;min-height:0;overflow:hidden;text-align:center;border-color:color-mix(in srgb,var(--q-cor) 55%,var(--q-linha))}',
+'.qz-fotos .qz-op.qz-marcada{border-color:var(--q-cor);box-shadow:0 0 0 2px color-mix(in srgb,var(--q-cor) 60%,transparent)}',
+'.qz-foto{display:block;width:100%;aspect-ratio:1/1;object-fit:cover;object-position:center top;margin:0}',
+'.qz-foto-pe .qz-foto{aspect-ratio:4/5}',
+'.qz-foto-inteira .qz-foto:not(.qz-foto-vazia){aspect-ratio:auto;height:auto}',
+'.qz-foto-vazia{display:grid;place-items:end center;background:var(--q-suave);color:color-mix(in srgb,var(--q-apoio) 45%,transparent)}',
+'.qz-foto-vazia svg{width:72%;height:auto;display:block}',
+'.qz-foto-rot{flex:1;display:flex;align-items:center;justify-content:center;min-height:46px;padding:8px 7px;font-size:14.5px;font-weight:700;line-height:1.2;text-wrap:balance;border-top:1.5px solid color-mix(in srgb,var(--q-cor) 55%,var(--q-linha))}',
+'.qz-brilho .qz-foto-rot{box-shadow:inset 0 0 20px color-mix(in srgb,var(--q-cor) 48%,transparent)}',
+'.qz-foto-ck{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.45);border-color:rgba(255,255,255,.75)}',
+'.qz-selo{align-self:center;margin:0;text-align:center;text-wrap:balance;text-transform:uppercase;font-size:11.5px;font-weight:700;letter-spacing:.2em;line-height:1.5;color:var(--q-tinta)}',
+'.qz-selo svg{display:inline-block;width:13px;height:13px;vertical-align:-2px;margin-right:8px;color:var(--q-cor)}',
+'.qz-selo-pilula{border:1px solid var(--q-linha);border-radius:999px;padding:7px 16px;background:var(--q-suave)}',
+'.qz-selo-cor{color:var(--q-cor)}',
+'.qz-selo-simples{font-size:11px;letter-spacing:.12em}',
+'.qz-link{align-self:center;border:none;background:none;padding:8px 10px;font-size:14px;color:var(--q-apoio);text-decoration:underline;text-underline-offset:3px;cursor:pointer}',
+'.qz-link:disabled{opacity:.5;cursor:not-allowed}',
+'.qz-coms{border-top:1px solid var(--q-linha);padding-top:16px;margin-top:8px;display:flex;flex-direction:column;gap:16px}',
+'.qz-coms-cab{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--q-apoio)}',
+'.qz-coms-cab svg{width:17px;height:17px;flex:0 0 auto;color:var(--q-tinta)}',
+'.qz-coms-cab b{color:var(--q-tinta);font-weight:700}',
+'.qz-com{display:grid;grid-template-columns:38px minmax(0,1fr);gap:11px;align-items:start}',
+'.qz-com-foto{width:38px;height:38px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:color-mix(in srgb,var(--q-cor) 22%,var(--q-fundo));color:var(--q-tinta);font-weight:700;font-size:15px}',
+'.qz-com p{margin:0;font-size:14px;line-height:1.45;color:var(--q-tinta);overflow-wrap:anywhere}',
+'.qz-com small{display:block;margin-top:4px;font-size:12px;color:var(--q-apoio)}',
+'.qz-coms-vazio{margin:0;font-size:13px;color:var(--q-apoio);text-align:center}',
 '.qz-entra{animation:qz-entra .22s ease both}',
 '@keyframes qz-entra{from{opacity:.001;transform:translateY(6px)}to{opacity:1;transform:none}}',
 '@media (prefers-reduced-motion:reduce){.qz *,.qz *::before,.qz *::after{animation-duration:.001ms!important;transition-duration:.001ms!important}}'
@@ -134,6 +168,8 @@ var CORES_BLOCO = {
   prova:      { texto:'--q-apoio', destaque:'--q-destaque' },
   imagem:     {},
   botao:      { fundo:'--q-cor', texto:'--q-botao-txt' },
+  selo:       { texto:'--q-tinta', icone:'--q-cor' },
+  comentarios:{ texto:'--q-tinta', apoio:'--q-apoio' },
   opcoes:     { fundo:'--q-fundo', borda:'--q-linha', texto:'--q-tinta', marcada:'--q-cor' },
   numero:     { numero:'--q-tinta', barra:'--q-cor' },
   campo:      { borda:'--q-linha', foco:'--q-cor' },
@@ -155,6 +191,11 @@ function estiloBloco(b){
   if (raio) fora.push('--q-raio:' + raio);
   return fora.length ? ' style="' + fora.join(';') + '"' : '';
 }
+
+var SVG_CADEADO = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.7" y="7" width="10.6" height="7.3" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+var SVG_BALAO = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3.5h14v10.2H9.2L5.4 17v-3.3H3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+// lugar da foto que ainda não foi enviada: só na prévia, no ar a opção sai só com o texto
+var SVG_PESSOA = '<svg viewBox="0 0 100 88" aria-hidden="true"><circle cx="50" cy="30" r="19" fill="currentColor"/><path d="M12 88c0-21 16-34 38-34s38 13 38 34z" fill="currentColor"/></svg>';
 
 function injetarCss(doc){
   if (doc.getElementById('qz-css')) return;
@@ -234,7 +275,8 @@ function montar(raiz, quiz, op){
     s.setProperty('--q-destaque-txt', lum(destaque) > .45 ? '#14172B' : '#FFFFFF');
     s.setProperty('--q-fundo', fundo);
     s.setProperty('--q-tinta', escuro ? '#F3F5FB' : '#0B1020');
-    s.setProperty('--q-apoio', escuro ? '#A9B0C6' : '#5B6178');
+    s.setProperty('--q-apoio', escuro ? (t.brilho ? '#C8C5C8' : '#A9B0C6') : '#5B6178');
+    raiz.classList.toggle('qz-brilho', !!t.brilho);
     s.setProperty('--q-linha', escuro ? 'rgba(255,255,255,.14)' : '#DCE1EC');
     s.setProperty('--q-suave', escuro ? 'rgba(255,255,255,.06)' : '#F2F4F9');
     s.setProperty('--q-raio', { reto:'6px', suave:'14px', redondo:'24px' }[t.raio] || '14px');
@@ -242,6 +284,16 @@ function montar(raiz, quiz, op){
     s.setProperty('--q-ft', '"' + (FONTES[t.fonteTitulo] ? t.fonteTitulo : 'Public Sans') + '"');
     s.setProperty('--q-fx', '"' + (FONTES[t.fonteTexto] ? t.fonteTexto : 'Public Sans') + '"');
     carregarFontes(doc, { fonteTitulo: FONTES[t.fonteTitulo] ? t.fonteTitulo : 'Public Sans', fonteTexto: FONTES[t.fonteTexto] ? t.fonteTexto : 'Public Sans' });
+  }
+
+  function ehCarga(t){ return (t.blocos || []).some(function(b){ return b.tipo === 'carregando'; }); }
+  // As fotos da próxima tela já vêm baixadas: no 4G a opção não aparece vazia depois do toque
+  function adiantarFotos(i){
+    var t = telas()[i]; if (!vivo || !t) return;
+    (t.blocos || []).forEach(function(b){
+      (b.tipo === 'opcoes' && b.layout === 'fotos' ? (b.ops || []).map(function(o){ return o.img; }) : b.tipo === 'imagem' ? [b.src] : [])
+        .forEach(function(u){ if (u){ var im = new Image(); im.src = u; } });
+    });
   }
 
   // ── desenho ─────────────────────────────────────────────────────────────
@@ -254,10 +306,13 @@ function montar(raiz, quiz, op){
     if (st.i >= n) st.i = n - 1;
     var tela = ts[st.i], tema = quiz.tema || {};
     var prog = n > 1 ? st.i / (n - 1) : 1;
-    topo.innerHTML =
+    // em partes: um traço por tela (o carregando não conta). Com mais de 10 vira a barra normal.
+    var conta = ts.filter(function(x){ return !ehCarga(x); }).length, feitas = ts.slice(0, st.i + 1).filter(function(x){ return !ehCarga(x); }).length, partes = '';
+    if (tema.progressoEstilo === 'partes' && conta <= 10) for (var k = 0; k < conta; k++) partes += '<i' + (k < feitas ? ' class="qz-on"' : '') + '></i>';
+    topo.innerHTML = (tema.avatar ? '<img class="qz-avatar" src="' + esc(tema.avatar) + '" alt="">' : '') +
       '<button class="qz-voltar' + (tema.voltar !== false && st.hist.length ? '' : ' qz-oculto') + '" type="button" data-qz="voltar" aria-label="Voltar">' +
         '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-      (tema.progresso !== false ? '<div class="qz-progresso" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(prog * 100) + '"><i style="width:' + (prog * 100).toFixed(1) + '%"></i></div>' : '<div></div>') +
+      (tema.progresso !== false ? partes ? '<div class="qz-partes" role="progressbar" aria-valuemin="0" aria-valuemax="' + conta + '" aria-valuenow="' + feitas + '">' + partes + '</div>' : '<div class="qz-progresso" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(prog * 100) + '"><i style="width:' + (prog * 100).toFixed(1) + '%"></i></div>' : '<div></div>') +
       '<div></div>';
 
     var blocos = tela.blocos || [];
@@ -276,6 +331,7 @@ function montar(raiz, quiz, op){
     var cg = blocos.filter(function(b){ return b.tipo === 'carregando'; })[0];
     if (cg) rodarCarga(cg);
 
+    adiantarFotos(st.i + 1);
     if (!st.vistas[st.i]){
       st.vistas[st.i] = 1;
       emitir('tela', { t: tela.id, i: st.i });
@@ -297,20 +353,40 @@ function montar(raiz, quiz, op){
         return '<p class="qz-prova">' + esc(b.emoji || '') + ' ' + rico(b.txt) + '</p>';
       case 'botao': {
         var travado = (tela.blocos || []).some(function(x){ return x.tipo === 'campo'; }) && !st.nome.trim();
-        return '<button class="qz-botao" type="button" data-qz="botao" data-bloco="' + esc(b.id) + '"' + (travado ? ' disabled' : '') + '>' + esc(b.txt) + '</button>';
+        return '<button class="' + (b.estilo === 'link' ? 'qz-link' : 'qz-botao') + '" type="button" data-qz="botao" data-bloco="' + esc(b.id) + '"' + (travado ? ' disabled' : '') + '>' + esc(b.txt) + '</button>';
       }
       case 'opcoes': {
-        var marc = st.resp[b.id] || [];
+        var marc = st.resp[b.id] || [], fotos = b.layout === 'fotos';
         var html = (b.ops || []).map(function(o, i){
           var on = marc.indexOf(o.id) >= 0, mk = '';
+          if (fotos){
+            // sem foto a faixa de texto aparece sempre: senão a opção ficaria sem nada escrito
+            var semFaixa = b.semTexto && o.img;
+            return '<button type="button" class="qz-op' + (on ? ' qz-marcada' : '') + '" data-qz="op" data-bloco="' + esc(b.id) + '" data-op="' + esc(o.id) + '" aria-pressed="' + on + '"' + (semFaixa ? ' aria-label="' + esc(o.t) + '"' : '') + '>' +
+              (o.img ? '<img class="qz-foto" src="' + esc(o.img) + '" alt="" decoding="async">' : vivo ? '' : '<span class="qz-foto qz-foto-vazia">' + SVG_PESSOA + '</span>') +
+              (b.modo === 'varias' ? '<span class="qz-mk qz-mk-caixinha qz-foto-ck">' + (on ? '✓' : '') + '</span>' : '') +
+              (semFaixa ? '' : '<span class="qz-foto-rot">' + esc(o.t) + '</span>') + '</button>';
+          }
           if (b.marcador === 'letra') mk = '<span class="qz-mk qz-mk-letra">' + letra(i) + '</span>';
           if (b.marcador === 'bolinha') mk = '<span class="qz-mk qz-mk-bolinha"></span>';
           if (b.marcador === 'caixinha') mk = '<span class="qz-mk qz-mk-caixinha">' + (on ? '✓' : '') + '</span>';
           if (b.marcador === 'emoji') mk = '<span class="qz-mk qz-mk-emoji" aria-hidden="true">' + esc(o.emoji || '•') + '</span>';
           return '<button type="button" class="qz-op' + (on ? ' qz-marcada' : '') + '" data-qz="op" data-bloco="' + esc(b.id) + '" data-op="' + esc(o.id) + '" aria-pressed="' + on + '">' + mk + '<span>' + esc(o.t) + '</span></button>';
         }).join('');
-        return '<div class="qz-ops' + (b.layout === 'grade' ? ' qz-grade' : '') + '" role="group">' + html + '</div>' +
+        return '<div class="qz-ops' + (b.layout === 'grade' ? ' qz-grade' : '') + (fotos ? ' qz-fotos' + (b.foto === 'pe' ? ' qz-foto-pe' : '') + (b.semTexto ? ' qz-foto-inteira' : '') : '') + '" role="group">' + html + '</div>' +
           (b.modo === 'varias' ? '<button class="qz-botao" type="button" data-qz="seguir" data-bloco="' + esc(b.id) + '"' + (marc.length ? '' : ' disabled') + '>' + esc(b.botao || 'Continuar') + '</button>' : '');
+      }
+      case 'selo':
+        return '<p class="qz-selo qz-selo-' + ({ pilula:1, cor:1, simples:1 }[b.estilo] ? b.estilo : 'pilula') + '">' + (b.icone === 'cadeado' ? SVG_CADEADO : '') + '<span>' + esc(b.txt) + '</span></p>';
+      case 'comentarios': {
+        var cs = (b.coms || []).filter(function(c){ return c && String(c.nome || '').trim() && String(c.txt || '').trim(); });
+        if (!cs.length) return vivo ? '' : '<div class="qz-coms"><p class="qz-coms-vazio">Os comentários aparecem aqui. Sem nenhum, o bloco não sai no ar.</p></div>';
+        return '<div class="qz-coms"><div class="qz-coms-cab">' + SVG_BALAO + '<span><b>' + cs.length + (cs.length === 1 ? ' comentário' : ' comentários') + '</b>' + (b.titulo ? ' · ' + esc(b.titulo) : '') + '</span></div>' +
+          cs.map(function(c){
+            var pe = [c.tempo, Number(c.curtidas) > 0 ? num(c.curtidas) + (Number(c.curtidas) === 1 ? ' curtida' : ' curtidas') : ''].filter(Boolean).join(' · ');
+            return '<div class="qz-com">' + (c.foto ? '<img class="qz-com-foto" src="' + esc(c.foto) + '" alt="" loading="lazy" decoding="async">' : '<span class="qz-com-foto" aria-hidden="true">' + esc(String(c.nome).trim().charAt(0).toUpperCase()) + '</span>') +
+              '<div><p><b>' + esc(c.nome) + '</b> ' + esc(c.txt) + '</p>' + (pe ? '<small>' + esc(pe) + '</small>' : '') + '</div></div>';
+          }).join('') + '</div>';
       }
       case 'numero': {
         var v = st.nums[b.id] != null ? st.nums[b.id] : b.valor;

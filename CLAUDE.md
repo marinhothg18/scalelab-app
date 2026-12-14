@@ -323,6 +323,15 @@ Everything runs inside the single Node process — no external scheduler. If you
 - `_limparLixeiraAntiga` — every 6h, purges trash items older than 30 days.
 - `regras-trafego.js` `rodar` — every 60s, runs the active Regras de tráfego that are due (each has its own 15/30/60 min and time window). See below.
 
+### Quiz com fotos (14/12/2026)
+
+Estilo escuro com foto em cada opção, pela referência que o Thiago mandou. O desenho é do `public/quiz-motor.js` (o mesmo arquivo na página `/q/` e na prévia do editor) e nada disso muda um quiz antigo: tudo é campo novo e opcional.
+
+- Pergunta com opções: `layout:'fotos'`, com `ops[].img`, `foto` (`quadrada`|`pe`) e `semTexto` (o texto já está na foto). Sem foto, no ar a opção sai só com o texto.
+- Tema: `avatar` (foto no topo), `progressoEstilo:'partes'` (um traço por tela) e `brilho`. Blocos `selo` e `comentarios` (`coms[]`); botão com `estilo:'link'`.
+- O modelo "Começar pelo escuro com fotos" (`modeloFotos`) nasce sem foto e sem comentário de propósito: comentário é só de cliente de verdade, e sem nenhum preenchido o bloco não sai no ar.
+- `enviarFoto` reduz sozinha (640 px na opção, 240 no topo, 120 no comentário) e sobe pela mesma `/api/quiz/imagem`. Cor de bloco novo: mexer no `CORES_BLOCO` do motor e no do `ScaleLab.html`. `test/quiz-fotos.test.js`.
+
 ### Regras de tráfego (10/11/2026)
 
 `regras-trafego.js` (servidor) + Análise de tráfego › aba ⚡ Regras, Projetos › Regras (só as do projeto; as regras antigas da Utmify ficam recolhidas embaixo) e o botão ⚡ na tabela Por Campanha. Só Dono e Gestor de Tráfego (`authMeta`). "Nestes itens, se estas condições baterem, faça isto, neste horário": pausar, ativar, mudar orçamento (% com teto/piso, só BRL e diário) ou só avisar.

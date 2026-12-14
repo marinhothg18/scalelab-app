@@ -3090,6 +3090,18 @@ a.fn-btn{text-decoration:none;display:inline-block}
 .qp-img-pendente{border:1px solid var(--qp-roxo);background:var(--qp-roxo-suave);border-radius:10px;padding:10px 12px;margin:-4px 0 12px;font-size:13px;line-height:1.5}
 .qp-img-pendente p{margin:0 0 6px}
 .qp-img-edit img{flex:0 0 auto;width:84px;height:60px;object-fit:cover;border-radius:8px;border:1px solid var(--qp-linha);background:var(--qp-folha2)}
+.qp-op-foto{width:44px;height:44px;border-radius:9px;border:1px dashed var(--qp-linha-forte);display:grid;place-items:center;font-size:10.5px;line-height:1.15;text-align:center;color:var(--qp-apoio);cursor:pointer;overflow:hidden;background:var(--qp-folha)}
+.qp-op-foto:hover{border-color:var(--qp-roxo);color:var(--qp-roxo-txt)}
+.qp-op-foto:focus-within{outline:2px solid var(--qp-roxo);outline-offset:1px}
+.qp-op-foto img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
+.qp-op-foto.qp-redonda{border-radius:50%}
+.qp-op-edit.qp-solta-ativa{outline:2px dashed var(--qp-roxo);outline-offset:-2px;background:var(--qp-roxo-suave)}
+.qp-op-foto input,.qp-btn input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.qp-com-linha{display:grid;grid-template-columns:44px minmax(0,1fr) 28px;gap:8px;align-items:start}
+.qp-com-campos{display:flex;flex-direction:column;gap:6px;min-width:0}
+.qp-com-campos .qp-duplo{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.qp-com-campos .qp-entrada,.qp-com-campos .qp-area{padding:6px 9px;background:var(--qp-folha)}
+.qp-avatar-edit{display:flex;align-items:center;gap:12px;margin:8px 0 12px}
 .qp-img-vazia{flex:0 0 auto;text-align:center;line-height:1.2;width:84px;height:60px;border-radius:8px;border:1px dashed var(--qp-linha-forte);display:grid;place-items:center;font-size:11px;color:var(--qp-fraco)}
 
 /* celular */
@@ -50112,8 +50124,8 @@ var ui = { tela:'lista', aba:'montar', modo:'telas', sel:null, aberto:null, menu
            periodo:'7d', pergunta:null, projeto:'', novoAberto:false, stats7:null, statsCards:{}, pedidosCards:{} };
 
 var TIPO_BLOCO = {
-  titulo:'Título', texto:'Texto', imagem:'Imagem', opcoes:'Pergunta com opções', numero:'Pergunta de número',
-  campo:'Campo de nome', botao:'Botão', prova:'Prova social', cronometro:'Cronômetro', grafico:'Gráfico de evolução',
+  titulo:'Título', texto:'Texto', selo:'Selo', imagem:'Imagem', opcoes:'Pergunta com opções', numero:'Pergunta de número',
+  campo:'Campo de nome', botao:'Botão', prova:'Prova social', comentarios:'Comentários', cronometro:'Cronômetro', grafico:'Gráfico de evolução',
   medidores:'Medidores antes e depois', espaco:'Espaço', carregando:'Carregando'
 };
 var MARCADORES = { nenhum:'Nenhum', letra:'Letra', emoji:'Emoji', bolinha:'Bolinha', caixinha:'Caixinha' };
@@ -50251,6 +50263,30 @@ function modeloExemplo(nome, projeto){
   return q;
 }
 
+// Fundo escuro, foto em cada opção e poucas perguntas antes da aula (14/12/2026, referência que o Thiago mandou).
+// As fotos e os comentários nascem vazios de propósito: são dele, e sem eles nada inventado vai pro ar.
+function modeloFotos(nome, projeto){
+  var q = quizBase(nome, projeto), fotos = { modo:'unica', layout:'fotos', marcador:'nenhum', foto:'quadrada', semTexto:false };
+  var P = function(ops){ return B('opcoes', Object.assign({}, fotos, { ops:ops.map(function(t){ return O(t); }) })); };
+  var aviso = function(t){ return B('selo', { txt:t, estilo:'simples', icone:'cadeado' }); };
+  Object.assign(q.tema, { cor:'#E50914', destaque:'#E50914', fundo:'#0B0B0B', fonteTitulo:'Inter', fonteTexto:'Inter', brilho:true, progressoEstilo:'partes', avatar:'', voltar:false });
+  q.telas = [
+    { id:nid('t'), nome:'Idade', blocos:[ B('selo', { txt:'Aula privada', estilo:'pilula', icone:'cadeado' }),
+      B('titulo', { txt:'Antes de liberar a aula, me conta uma coisa', tam:'g', alinhar:'centro' }), B('texto', { txt:'Qual é a sua idade?', estilo:'normal', alinhar:'centro' }),
+      P(['18 a 29 anos', '30 a 39 anos', '40 a 49 anos', '50 anos ou mais']), B('comentarios', { titulo:'veja o que estão dizendo', coms:[] }) ] },
+    { id:nid('t'), nome:'Momento atual', blocos:[ B('selo', { txt:'Pergunta 2 de 4', estilo:'cor', icone:'' }), aviso('Responda e receba a aula certa pro seu caso'),
+      B('titulo', { txt:'Qual destas é mais parecida com você hoje?', tam:'g', alinhar:'centro' }), B('texto', { txt:'Isso me ajuda a entender o seu ponto de partida.', estilo:'normal', alinhar:'centro' }),
+      P(['Estou começando agora', 'Já tentei e parei', 'Faço, mas não vejo resultado', 'Quero ir mais longe']) ] },
+    { id:nid('t'), nome:'O que atrapalha', blocos:[ B('selo', { txt:'Pergunta 3 de 4', estilo:'cor', icone:'' }), aviso('Responda e receba a aula certa pro seu caso'),
+      B('titulo', { txt:'O que mais te atrapalha?', tam:'g', alinhar:'centro' }),
+      P(['Falta de tempo', 'Não sei por onde começar', 'Perco a motivação', 'Já tentei de tudo']) ] },
+    { id:nid('t'), nome:'Compromisso', blocos:[ B('selo', { txt:'Última pergunta', estilo:'cor', icone:'' }),
+      B('titulo', { txt:'Você se compromete a assistir a aula até o final?', tam:'g', alinhar:'centro' }),
+      B('botao', { txt:'SIM, EU ME COMPROMETO', acao:'link', url:'', porPerfil:false }), B('botao', { txt:'Vou só dar uma olhada', acao:'link', url:'', porPerfil:false, estilo:'link' }) ] }
+  ];
+  return q;
+}
+
 /* ── salvar ── */
 // Salva 0,7s depois da última mudança, e carimba _updatedAt: com dois Macs e
 // mais de uma pessoa editando, é o carimbo que decide qual versão vence no merge.
@@ -50315,6 +50351,7 @@ function pintarLista(){
       '<div class="qp-campo" style="flex:0 1 200px"><label>Projeto<select class="qp-selecao" id="qp-novo-projeto">' +
         (projetos.length ? projetos : ['Geral']).map(function(p){ return '<option' + (p === ui.projeto ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></label></div>' +
       '<button class="qp-btn qp-primario" type="button" data-qp="criar-exemplo">Começar pelo exemplo completo</button>' +
+      '<button class="qp-btn" type="button" data-qp="criar-fotos">Começar pelo escuro com fotos</button>' +
       '<button class="qp-btn" type="button" data-qp="criar-branco">Começar em branco</button>' +
       '<button class="qp-btn qp-fantasma" type="button" data-qp="cancelar-novo">Cancelar</button></div>';
   }
@@ -50349,7 +50386,7 @@ function criarQuiz(modelo){
   nome = nome.trim();
   if (!nome){ aviso('Dê um nome pro quiz'); var n = document.getElementById('qp-novo-nome'); if (n) n.focus(); return; }
   var projeto = (document.getElementById('qp-novo-projeto') || {}).value || '';
-  var q = modelo === 'exemplo' ? modeloExemplo(nome, projeto) : modeloBranco(nome, projeto);
+  var q = modelo === 'exemplo' ? modeloExemplo(nome, projeto) : modelo === 'fotos' ? modeloFotos(nome, projeto) : modeloBranco(nome, projeto);
   var l = lista(); l.push(q); s('sl_quizzes', l);
   ui.novoAberto = false;
   abrirQuiz(q.id);
@@ -50531,11 +50568,15 @@ function urlExemplo(destino, perfilId){
   var base = /^https?:\/\//i.test(destino) ? destino : 'https://' + destino;
   return base + (base.indexOf('?') >= 0 ? '&' : '?') + 'utm_source=facebook&utm_campaign=CAMPANHA&utm_content=AD01&tmx_qid=v…&tmx_quiz=' + QZ.slug + (perfilId ? '&tmx_perfil=' + perfilId : '');
 }
+function fotosFaltando(b){ return b.tipo === 'opcoes' && b.layout === 'fotos' ? (b.ops || []).filter(function(o){ return !o.img; }).length : 0; }
+function comsProntos(b){ return (b.coms || []).filter(function(c){ return String(c.nome || '').trim() && String(c.txt || '').trim(); }).length; }
 function resumoBloco(b){
   switch (b.tipo){
+    case 'selo': return b.txt;
+    case 'comentarios': return comsProntos(b) ? comsProntos(b) + (comsProntos(b) === 1 ? ' comentário' : ' comentários') : 'Sem comentário: não aparece no ar';
     case 'titulo': case 'texto': return semAst(b.txt);
     case 'imagem': return b.src ? (b.alt || 'Imagem') : 'Sem imagem ainda';
-    case 'opcoes': return (b.ops || []).length + ' opções · ' + (b.layout === 'grade' ? '2 colunas' : 'lista') + ' · ' + (MARCADORES[b.marcador] || '').toLowerCase() + ' · ' + (b.modo === 'varias' ? 'várias' : 'toque avança');
+    case 'opcoes': return (b.ops || []).length + ' opções · ' + (b.layout === 'fotos' ? 'com foto' + (fotosFaltando(b) ? ' · ⚠ falta foto em ' + fotosFaltando(b) : '') : (b.layout === 'grade' ? '2 colunas' : 'lista') + ' · ' + (MARCADORES[b.marcador] || '').toLowerCase()) + ' · ' + (b.modo === 'varias' ? 'várias' : 'toque avança');
     case 'numero': return dec(b.min) + ' a ' + dec(b.max) + ' ' + (b.unidade || '');
     case 'campo': return b.placeholder;
     case 'botao': return b.txt + (b.acao === 'link' ? ' → ' + (b.porPerfil ? 'um link por perfil' : (b.url ? String(b.url).replace(/^https?:\/\//i, '') : '⚠ sem link')) : '');
@@ -50555,6 +50596,8 @@ var CORES_BLOCO = {
   titulo:     [['texto', 'Cor do texto', 'tinta'], ['destaque', 'Marca-texto dos *destaques*', 'destaque']],
   texto:      [['texto', 'Cor do texto', 'apoio'], ['destaque', 'Marca-texto dos *destaques*', 'destaque']],
   prova:      [['texto', 'Cor do texto', 'apoio'], ['destaque', 'Marca-texto dos *destaques*', 'destaque']],
+  selo:       [['texto', 'Cor do texto', 'tinta'], ['icone', 'Cadeado e texto colorido', 'cor']],
+  comentarios:[['texto', 'Nome e comentário', 'tinta'], ['apoio', 'Tempo e curtidas', 'apoio']],
   botao:      [['fundo', 'Fundo do botão', 'cor'], ['texto', 'Texto do botão', 'botaoTxt']],
   opcoes:     [['fundo', 'Fundo da opção', 'fundo'], ['borda', 'Borda da opção', 'linha'], ['texto', 'Texto da opção', 'tinta'], ['marcada', 'Opção marcada', 'cor']],
   numero:     [['numero', 'Cor do número', 'tinta'], ['barra', 'Barrinha de arrastar', 'cor']],
@@ -50575,7 +50618,7 @@ function lumCor(hex){
 function corDoTema(chave){
   var t = QZ.tema || {}, fundo = corOk(t.fundo) || '#FFFFFF', cor = corOk(t.cor) || '#2340B8', escuro = lumCor(fundo) < .2;
   return { cor:cor, fundo:fundo, destaque:corOk(t.destaque) || '#FFE066',
-           tinta: escuro ? '#F3F5FB' : '#0B1020', apoio: escuro ? '#A9B0C6' : '#5B6178', linha: escuro ? '#3B4152' : '#DCE1EC',
+           tinta: escuro ? '#F3F5FB' : '#0B1020', apoio: escuro ? (t.brilho ? '#C8C5C8' : '#A9B0C6') : '#5B6178', linha: escuro ? '#3B4152' : '#DCE1EC',
            alerta:'#DC2626', bom:'#16A34A', meio:'#F59E0B', botaoTxt: lumCor(cor) > .55 ? '#14172B' : '#FFFFFF' }[chave] || '#000000';
 }
 var CANTOS_BLOCO = { imagem:1, botao:1, opcoes:1, campo:1 };   // o que tem canto arredondado pra mudar
@@ -50598,6 +50641,11 @@ function coresDoBloco(b){
         '</div></div>';
     }).join('') + '</div>' + cantos + '</div>';
 }
+// quadrinho que mostra a foto e abre o seletor de arquivo ao tocar (opção, comentário e foto do topo)
+function fotoMini(src, atributo, rotulo, redonda){
+  return '<label class="qp-op-foto' + (redonda ? ' qp-redonda' : '') + '" title="' + esc(rotulo) + '">' + (src ? '<img src="' + esc(src) + '" alt="">' : '+ foto') +
+    '<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" ' + atributo + ' aria-label="' + esc(rotulo) + '"></label>';
+}
 function corpoBloco(b, tela){
   var perfis = QZ.perfis || [];
   switch (b.tipo){
@@ -50616,8 +50664,21 @@ function corpoBloco(b, tela){
         campoTxt('src', 'Ou cole o link de uma imagem', String(b.src || '').indexOf('data:') === 0 ? '' : b.src, ' placeholder="https://…" inputmode="url"') +
         campoTxt('alt', 'Descrição da imagem (acessibilidade)', b.alt);
     case 'espaco': return campoNum('alt', 'Altura em pixels', b.alt);
+    case 'selo':
+      return campoTxt('txt', 'Texto (sai em maiúsculas)', b.txt) + '<div class="qp-linha-campos">' + seg('estilo', 'Estilo', { pilula:'Com moldura', cor:'Colorido', simples:'Simples' }, b.estilo) + seg('icone', 'Ícone', { '':'Nenhum', cadeado:'Cadeado' }, b.icone || '') + '</div>';
+    case 'comentarios':
+      return campoTxt('titulo', 'Frase ao lado da contagem', b.titulo) +
+        '<div class="qp-ops">' + (b.coms || []).map(function(c, i){
+          return '<div class="qp-op-edit" data-com="' + i + '"><div class="qp-com-linha">' + fotoMini(c.foto, 'data-com-foto', 'Foto de quem comentou', true) +
+            '<div class="qp-com-campos"><input class="qp-entrada" data-com-campo="nome" value="' + esc(c.nome) + '" placeholder="Nome" aria-label="Nome">' +
+            '<textarea class="qp-area" rows="2" data-com-campo="txt" placeholder="O que a pessoa escreveu" aria-label="Comentário">' + esc(c.txt) + '</textarea>' +
+            '<div class="qp-duplo"><input class="qp-entrada" data-com-campo="tempo" value="' + esc(c.tempo) + '" placeholder="Quando (ex.: 2 sem)" aria-label="Quando">' +
+            '<input class="qp-entrada" data-com-campo="curtidas" inputmode="numeric" value="' + esc(c.curtidas) + '" placeholder="Curtidas (opcional)" aria-label="Curtidas"></div></div>' +
+            '<button class="qp-x" type="button" data-acao="com-tirar" aria-label="Excluir comentário">×</button></div></div>';
+        }).join('') + '</div><button class="qp-btn qp-xs qp-fantasma" type="button" data-acao="com-add" style="margin-bottom:12px">+ Adicionar comentário</button>' +
+        '<p class="qp-nota">Use <b>comentário de cliente de verdade</b>, com a autorização da pessoa. Comentário inventado é propaganda enganosa e a Meta reprova o anúncio. Sem nenhum preenchido, o bloco não aparece no ar.</p>';
     case 'botao': {
-      var h = campoTxt('txt', 'Texto do botão', b.txt) + seg('acao', 'Ao tocar', { proxima:'Vai pra próxima tela', link:'Abre um link' }, b.acao);
+      var h = campoTxt('txt', 'Texto do botão', b.txt) + '<div class="qp-linha-campos">' + seg('acao', 'Ao tocar', { proxima:'Vai pra próxima tela', link:'Abre um link' }, b.acao) + seg('estilo', 'Aparência', { cheio:'Botão', link:'Só texto' }, b.estilo || 'cheio') + '</div>';
       if (b.acao === 'link'){
         if (!b.porPerfil){
           h += campoTxt('url', 'Link de destino', b.url || '', ' type="url" inputmode="url" placeholder="https://suaoferta.com/vsl" style="font-family:var(--qp-mono);font-size:12.5px"');
@@ -50657,15 +50718,19 @@ function corpoBloco(b, tela){
         '<div class="qp-campo"><label>Etapas que vão enchendo (uma por linha)<textarea class="qp-area" rows="3" data-campo="itens" data-lista>' + esc((b.itens || []).join('\n')) + '</textarea></label></div>' +
         seg('seg', 'Duração', { 3:'3 s', 4:'4 s', 5:'5 s', 6:'6 s' }, b.seg) + '<p class="qp-dica">Mais que 5 segundos começa a perder gente antes do resultado.</p>';
     case 'opcoes':
-      return '<div class="qp-linha-campos">' + seg('modo', 'Como responde', { unica:'Toque avança', varias:'Várias + botão' }, b.modo) + seg('layout', 'Arrumação', { lista:'Lista', grade:'2 colunas' }, b.layout) + '</div>' +
-        seg('marcador', 'Marcador', MARCADORES, b.marcador) +
+      return '<div class="qp-linha-campos">' + seg('modo', 'Como responde', { unica:'Toque avança', varias:'Várias + botão' }, b.modo) + seg('layout', 'Arrumação', { lista:'Lista', grade:'2 colunas', fotos:'Com foto' }, b.layout) + '</div>' +
+        (b.layout === 'fotos'
+          ? (b.semTexto ? '' : seg('foto', 'Formato da foto', { quadrada:'Quadrada', pe:'Em pé' }, b.foto || 'quadrada')) +
+            '<label class="qp-chave"><input type="checkbox" data-check="semTexto"' + (b.semTexto ? ' checked' : '') + '>O texto já está escrito na foto</label>' +
+            '<p class="qp-dica">Toque no quadrinho ou arraste a foto pra cima da opção. Ela é ajustada sozinha pra 640 px, que abre rápido no celular.' + (b.semTexto ? ' A faixa com o texto some, mas o texto da opção continua aparecendo em <b>Resultados</b>.' : '') + '</p>'
+          : seg('marcador', 'Marcador', MARCADORES, b.marcador)) +
         '<div class="qp-ops">' + (b.ops || []).map(function(o, i){
           var L = String.fromCharCode(65 + i);
-          return '<div class="qp-op-edit" data-op="' + esc(o.id) + '"><div class="qp-op-linha' + (b.marcador === 'emoji' ? '' : ' qp-sem-emoji') + '">' +
-            (b.marcador === 'emoji' ? '<input class="qp-entrada qp-op-emoji" data-op-campo="emoji" value="' + esc(o.emoji) + '" aria-label="Emoji da opção ' + L + '">' : '') +
+          return '<div class="qp-op-edit" data-op="' + esc(o.id) + '"><div class="qp-op-linha' + (b.marcador === 'emoji' || b.layout === 'fotos' ? '' : ' qp-sem-emoji') + '">' +
+            (b.layout === 'fotos' ? fotoMini(o.img, 'data-op-foto', 'Foto da opção ' + L) : b.marcador === 'emoji' ? '<input class="qp-entrada qp-op-emoji" data-op-campo="emoji" value="' + esc(o.emoji) + '" aria-label="Emoji da opção ' + L + '">' : '') +
             '<input class="qp-entrada" data-op-campo="t" value="' + esc(o.t) + '" aria-label="Texto da opção ' + L + '">' +
             '<button class="qp-x" type="button" data-acao="op-tirar" aria-label="Excluir opção ' + L + '">×</button></div>' +
-            '<div class="qp-op-regras">' +
+            '<div class="qp-op-regras">' + (b.layout === 'fotos' && o.img ? '<button type="button" class="qp-cor-voltar" data-acao="op-foto-tirar">tirar foto</button>' : '') +
               (perfis.length ? '<label>Soma pro perfil <select class="qp-selecao" data-op-campo="perfil"><option value="">nenhum</option>' +
                 perfis.map(function(p){ return '<option value="' + esc(p.id) + '"' + (o.perfil === p.id ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; }).join('') + '</select></label>' +
                 (o.perfil ? '<label>peso <input class="qp-entrada" type="number" min="1" max="5" data-op-campo="peso" value="' + o.peso + '"></label>' : '') : '') +
@@ -50730,15 +50795,19 @@ function editorAparencia(){
   }
   return '<div class="qp-editor-topo"><h2>Aparência</h2><span class="qp-sub">vale pra todas as telas</span></div>' +
     '<div class="qp-secao"><h3>Cores</h3>' +
-      '<div class="qp-campo"><span class="qp-rotulo-campo">Botões e resposta marcada</span>' + amostras('cor', [['#2340B8','Azul caneta'],['#16A34A','Verde'],['#1C1F2B','Preto'],['#8A1E3C','Vinho'],['#EA580C','Laranja']], t.cor) + '</div>' +
+      '<div class="qp-campo"><span class="qp-rotulo-campo">Botões e resposta marcada</span>' + amostras('cor', [['#2340B8','Azul caneta'],['#16A34A','Verde'],['#1C1F2B','Preto'],['#8A1E3C','Vinho'],['#EA580C','Laranja'],['#E50914','Vermelho']], t.cor) + '</div>' +
       '<div class="qp-campo"><span class="qp-rotulo-campo">Marca-texto dos *destaques*</span>' + amostras('destaque', [['#FFE066','Amarelo'],['#16A34A','Verde'],['#FFB3C7','Rosa'],['#BFE3FF','Azul claro']], t.destaque) + '</div>' +
-      '<div class="qp-campo"><span class="qp-rotulo-campo">Fundo</span>' + amostras('fundo', [['#FFFFFF','Branco'],['#F4F6FB','Gelo'],['#10131F','Noite']], t.fundo) + '</div></div>' +
+      '<div class="qp-campo"><span class="qp-rotulo-campo">Fundo</span>' + amostras('fundo', [['#FFFFFF','Branco'],['#F4F6FB','Gelo'],['#10131F','Noite'],['#0B0B0B','Preto']], t.fundo) + '</div>' +
+      '<label class="qp-chave"><input type="checkbox" data-tema-check="brilho"' + (t.brilho ? ' checked' : '') + '>Brilho da cor dos botões no fundo</label>' + (t.brilho && lumCor(corOk(t.fundo) || '#FFFFFF') >= .2 ? '<p class="qp-dica">O brilho foi feito pra fundo escuro. Experimente o Noite ou o Preto.</p>' : '') + '</div>' +
+    '<div class="qp-secao"><h3>Foto no topo</h3><div class="qp-avatar-edit">' + fotoMini(t.avatar, 'data-tema-foto', 'Foto no topo do quiz', true) +
+      '<div class="qp-sub">O rosto de quem dá a aula ou o logo, em todas as telas.' + (t.avatar ? ' <button type="button" class="qp-cor-voltar" data-qp="avatar-tirar">tirar</button>' : '') + '</div></div></div>' +
     '<div class="qp-secao"><h3>Letras e formas</h3>' +
       '<div class="qp-linha-campos"><div class="qp-campo"><label>Fonte dos títulos' + selFonte('fonteTitulo', t.fonteTitulo) + '</label></div><div class="qp-campo"><label>Fonte do texto' + selFonte('fonteTexto', t.fonteTexto) + '</label></div></div>' +
       '<div class="qp-linha-campos">' + segT('raio', 'Cantos', { reto:'Retos', suave:'Suaves', redondo:'Redondos' }, t.raio) + segT('altura', 'Altura das opções', { 48:'Baixa', 56:'Média', 64:'Alta' }, t.altura) + '</div></div>' +
     '<div class="qp-secao"><h3>Navegação</h3>' +
       '<label class="qp-chave"><input type="checkbox" data-tema-check="voltar"' + (t.voltar !== false ? ' checked' : '') + '>Botão de voltar no topo</label>' +
-      '<label class="qp-chave"><input type="checkbox" data-tema-check="progresso"' + (t.progresso !== false ? ' checked' : '') + '>Barra de progresso</label></div>' +
+      '<label class="qp-chave"><input type="checkbox" data-tema-check="progresso"' + (t.progresso !== false ? ' checked' : '') + '>Barra de progresso</label>' +
+      (t.progresso !== false ? segT('progressoEstilo', 'Jeito da barra', { barra:'Inteira', partes:'Um traço por tela' }, t.progressoEstilo || 'barra') : '') + '</div>' +
     '<div class="qp-secao"><h3>Rodapé da primeira tela</h3>' +
       '<div class="qp-campo"><label>Aviso legal<textarea class="qp-area" rows="2" data-tema-txt="aviso">' + esc(t.aviso) + '</textarea></label></div>' +
       '<div class="qp-campo"><label>Empresa e CNPJ<input class="qp-entrada" data-tema-txt="empresa" value="' + esc(t.empresa) + '" placeholder="Razão social · CNPJ"></label></div>' +
@@ -51125,6 +51194,8 @@ async function alternarAr(){
   if (!QZ.ativo){
     var sem = semLink();
     if (sem.length && !(await tmxConfirmar(sem.length + ' botão(ões) ainda não têm link (' + sem.map(function(x){ return '“' + x.b.txt + '”'; }).join(', ') + ').\n\nNo ar, quem tocar neles não vai a lugar nenhum. Colocar no ar mesmo assim?'))) return;
+    var semFoto = 0; QZ.telas.forEach(function(t){ (t.blocos || []).forEach(function(b){ semFoto += fotosFaltando(b); }); });
+    if (semFoto && !(await tmxConfirmar((semFoto === 1 ? '1 opção ainda está sem foto' : semFoto + ' opções ainda estão sem foto') + '\n\nNo ar, ela aparece só com o texto. Colocar no ar mesmo assim?'))) return;
   }
   QZ.ativo = !QZ.ativo;
   salvar(true); atualizarCabecalho();
@@ -51144,6 +51215,7 @@ function novoBloco(tipo){
     numero:{ unidade:'anos', min:16, max:70, passo:1, valor:30 }, campo:{ placeholder:'Seu primeiro nome' }, botao:{ txt:'Continuar', acao:'proxima' },
     prova:{ emoji:'⚡', txt:'*{n} pessoas* concluíram esta semana', real:true }, cronometro:{ min:10, rotulo:'Oferta reservada por', fixo:true },
     grafico:{ dias:90, de:'HOJE', ate:'{dias} dias', estilo:'gradiente' }, medidores:{ antes:'Hoje', depois:'Em {dias} dias', estilo:'semaforo' },
+    selo:{ txt:'Aula privada', estilo:'pilula', icone:'cadeado' }, comentarios:{ titulo:'veja o que estão dizendo', coms:[{ nome:'', txt:'', foto:'', tempo:'', curtidas:'' }] },
     espaco:{ alt:16 }, carregando:{ titulo:'Analisando suas respostas', itens:['Primeira etapa', 'Segunda etapa'], seg:4 }
   }[tipo] || {};
   var b = B(tipo, copia(base));
@@ -51232,12 +51304,42 @@ function escolherImagem(arquivo, b){
   };
   im.src = url;
 }
+// Foto pequena (opção, comentário, topo): reduz sozinha pra largura certa, sobe e devolve o link
+function enviarFoto(arquivo, larg, feito){
+  if (!arquivo) return;
+  if (IMG_TIPOS.indexOf(arquivo.type) < 0){ aviso('Envie a foto em JPG, PNG, WEBP ou GIF.'); return; }
+  var subir = function(blob){
+    if (!blob) return aviso('Não consegui preparar essa foto.');
+    if (blob.size > 6 * 1024 * 1024) return aviso('Foto maior que 6 MB. Diminua e tente de novo.');
+    aviso('Enviando foto…');
+    mandarImagem(blob).then(function(j){ if (!QZ) return; feito(j.url); salvar(); pintarTelas(); pintarEditor(); atualizarPrevia(); aviso('Foto enviada · ' + pesoTxt(j.tamanho)); })
+      .catch(function(e){ aviso(e.message); });
+  };
+  var url = URL.createObjectURL(arquivo), im = new Image();
+  im.onerror = function(){ URL.revokeObjectURL(url); aviso('Não consegui abrir essa foto.'); };
+  im.onload = function(){
+    var w = im.naturalWidth, h = im.naturalHeight;
+    if (arquivo.type === 'image/gif' || (w <= larg && arquivo.size <= 150 * 1024)){ URL.revokeObjectURL(url); subir(arquivo); return; }
+    var nw = Math.min(larg, w), cv = document.createElement('canvas'); cv.width = nw; cv.height = Math.round(h * nw / w);
+    var cx = cv.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(im, 0, 0, cv.width, cv.height);
+    URL.revokeObjectURL(url);
+    var menor = function(blob){ subir(blob && (blob.size < arquivo.size || nw < w) ? blob : arquivo); };
+    cv.toBlob(function(blob){
+      if (blob && blob.type === 'image/webp') return menor(blob);
+      cv.toBlob(menor, arquivo.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.85);
+    }, 'image/webp', 0.82);
+  };
+  im.src = url;
+}
+function mandarImagem(arquivo){
+  return fetch('/api/quiz/imagem', { method:'POST', headers:{ 'Authorization':'Bearer ' + token(), 'Content-Type':arquivo.type || 'application/octet-stream', 'x-mime':arquivo.type || '' }, body:arquivo })
+    .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error || 'Falha no envio'); return j; }); });
+}
 function enviarImagem(arquivo, b, medida){
   if (!arquivo) return;
   if (arquivo.size > 6 * 1024 * 1024){ aviso('Imagem maior que 6 MB. Diminua e tente de novo.'); return; }
   aviso('Enviando imagem…');
-  fetch('/api/quiz/imagem', { method:'POST', headers:{ 'Authorization':'Bearer ' + token(), 'Content-Type':arquivo.type || 'application/octet-stream', 'x-mime':arquivo.type || '' }, body:arquivo })
-    .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error || 'Falha no envio'); return j; }); })
+  mandarImagem(arquivo)
     .then(function(j){
       if (medida) infoImg[j.url] = { w:medida.w, h:medida.h, bytes:j.tamanho };
       b.src = j.url; if (!b.alt && arquivo.name) b.alt = arquivo.name.replace(/\.[a-z0-9]+$/i, '');
@@ -51254,7 +51356,8 @@ function ligarEventos(raiz){
   var zonaDe = function(e){
     var card = e.target.closest && e.target.closest('[data-bloco]');
     if (!card || !raiz.contains(card)) return null;
-    var b = blocoDoEl(card); if (!b || b.tipo !== 'imagem') return null;
+    var b = blocoDoEl(card); if (b && b.tipo === 'opcoes' && b.layout === 'fotos') return e.target.closest('[data-op]');
+    if (!b || b.tipo !== 'imagem') return null;
     return card.querySelector('[data-solta]') || card;
   };
   var limparZonas = function(){ raiz.querySelectorAll('.qp-solta-ativa').forEach(function(z){ z.classList.remove('qp-solta-ativa'); }); };
@@ -51272,6 +51375,7 @@ function ligarEventos(raiz){
     e.preventDefault(); limparZonas();
     var z = zonaDe(e); if (!z) return;
     var b = blocoDoEl(z); if (!b) return;
+    if (z.hasAttribute('data-op')){ var od = b.ops.filter(function(x){ return x.id === z.dataset.op; })[0]; enviarFoto((e.dataTransfer.files || [])[0], 640, function(u){ od.img = u; }); return; }
     if (ui.aberto !== b.id){ ui.aberto = b.id; pintarEditor(); }
     var arquivos = e.dataTransfer.files || [];
     if (arquivos.length > 1) aviso('Usei só a primeira imagem.');
@@ -51285,6 +51389,7 @@ function ligarEventos(raiz){
     if (qp === 'novo'){ ui.novoAberto = true; pintarLista(); return; }
     if (qp === 'cancelar-novo'){ ui.novoAberto = false; pintarLista(); return; }
     if (qp === 'criar-exemplo'){ criarQuiz('exemplo'); return; }
+    if (qp === 'criar-fotos'){ criarQuiz('fotos'); return; }
     if (qp === 'criar-branco'){ criarQuiz('branco'); return; }
     if (qp === 'abrir'){ abrirQuiz(el.dataset.id); return; }
     if (!QZ) return;
@@ -51375,6 +51480,7 @@ function ligarEventos(raiz){
     }
 
     // ── aparência ──
+    if (qp === 'avatar-tirar'){ QZ.tema.avatar = ''; salvar(); pintarEditor(); atualizarPrevia(); return; }
     if (el.dataset.tema && ui.modo === 'aparencia'){
       var campo = el.dataset.tema;
       QZ.tema[campo] = campo === 'altura' ? Number(el.dataset.val) : el.dataset.val;
@@ -51441,6 +51547,9 @@ function ligarEventos(raiz){
         tela.blocos.splice(bi, 1); if (ui.aberto === b.id) ui.aberto = null;
       }
       if (acao === 'op-add') b.ops.push(O('Nova opção', b.marcador === 'emoji' ? '⭐' : ''));
+      if (acao === 'com-add') (b.coms = b.coms || []).push({ nome:'', txt:'', foto:'', tempo:'', curtidas:'' });
+      if (acao === 'com-tirar') b.coms.splice(Number(el.closest('[data-com]').dataset.com), 1);
+      if (acao === 'op-foto-tirar') b.ops.forEach(function(o){ if (o.id === el.closest('[data-op]').dataset.op) o.img = ''; });
       if (acao === 'op-tirar'){
         if (b.ops.length <= 2){ aviso('A pergunta precisa de pelo menos duas opções'); return; }
         var box = el.closest('[data-op]'); b.ops = b.ops.filter(function(o){ return o.id !== box.dataset.op; });
@@ -51485,6 +51594,11 @@ function ligarEventos(raiz){
       if (el.hasAttribute('data-lista')) v = el.value.split('\n').map(function(x){ return x.trim(); }).filter(Boolean).slice(0, 6);
       b[el.dataset.campo] = v;
     }
+    var comBox = el.closest('[data-com]');
+    if (comBox && el.dataset.comCampo){
+      var cm = b.coms[Number(comBox.dataset.com)];
+      if (cm) cm[el.dataset.comCampo] = el.dataset.comCampo === 'curtidas' ? el.value.replace(/\D/g, '') : el.value;
+    }
     var opBox = el.closest('[data-op]');
     if (opBox && (el.dataset.opCampo === 't' || el.dataset.opCampo === 'emoji' || el.dataset.opCampo === 'peso')){
       var o = b.ops.filter(function(x){ return x.id === opBox.dataset.op; })[0];
@@ -51517,12 +51631,21 @@ function ligarEventos(raiz){
     if (el.id === 'qp-cfg-funil'){ QZ.mapa = { funil:el.value, etapa:'' }; salvar(); pintarConfigurar(); return; }
     if (el.id === 'qp-cfg-etapa'){ QZ.mapa = QZ.mapa || {}; QZ.mapa.etapa = el.value; salvar(); return; }
     if (el.dataset.temaSel){ QZ.tema[el.dataset.temaSel] = el.value; salvar(); atualizarPrevia(); return; }
-    if (el.dataset.temaCheck){ QZ.tema[el.dataset.temaCheck] = el.checked; salvar(); atualizarPrevia(); return; }
+    if (el.dataset.temaCheck){ QZ.tema[el.dataset.temaCheck] = el.checked; salvar(); if (/^(brilho|progresso)$/.test(el.dataset.temaCheck)) pintarEditor(); atualizarPrevia(); return; }
+    if (el.hasAttribute('data-tema-foto')){ enviarFoto(el.files && el.files[0], 240, function(u){ QZ.tema.avatar = u; }); el.value = ''; return; }
     if (el.dataset.temaCor){ pintarEditor(); return; }
     if (el.dataset.cor){ pintarEditor(); return; }   // fechou o seletor: mostra o "voltar pra cor do tema"
     if (el.dataset.perfilCampo){ if (ui.aba === 'montar') pintarEditor(); return; }
     if (el.id === 'qp-sel-pergunta'){ ui.pergunta = el.value; pintarResultados(); return; }
     var b = blocoDoEl(el); if (!b) return;
+    if (el.hasAttribute('data-op-foto')){
+      var oi = el.closest('[data-op]').dataset.op, of = b.ops.filter(function(x){ return x.id === oi; })[0];
+      enviarFoto(el.files && el.files[0], 640, function(u){ of.img = u; }); el.value = ''; return;
+    }
+    if (el.hasAttribute('data-com-foto')){
+      var cf = b.coms[Number(el.closest('[data-com]').dataset.com)];
+      enviarFoto(el.files && el.files[0], 120, function(u){ cf.foto = u; }); el.value = ''; return;
+    }
     if (el.hasAttribute('data-upload')){ escolherImagem(el.files && el.files[0], b); el.value = ''; return; }
     if (el.dataset.check){ b[el.dataset.check] = el.checked; salvar(); pintarTelas(); pintarEditor(); atualizarPrevia(); return; }
     if (el.dataset.campo === 'url' || el.dataset.campo === 'src'){ salvar(); pintarTelas(); pintarEditor(); return; }
