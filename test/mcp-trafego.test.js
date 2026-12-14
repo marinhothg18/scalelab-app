@@ -42,7 +42,7 @@ function falsa(req, res) {
   if (p === 'act_111/insights' && q.get('level') === 'ad') return ok({ data: Object.keys(GASTO_AD).map(id => ({ ad_id: id, ad_name: objetos[id].name, adset_id: objetos[id].adset_id,
     campaign_id: objetos[id].campaign_id, date_start: hoje(), spend: GASTO_AD[id], impressions: '1000', inline_link_clicks: '20' })) });
   if (p === 'act_111/insights' && /^hourly/.test(q.get('breakdowns') || '')) return ok({ data: [
-    { campaign_id: C.cbo, spend: '30.00', impressions: '800', inline_link_clicks: '15', hourly_stats_aggregated_by_advertiser_time_zone: '09:00:00 - 09:59:59' },
+    { campaign_id: C.cbo, spend: '30.00', impressions: '800', inline_link_clicks: '15', hourly_stats_aggregated_by_advertiser_time_zone: '00:00:00 - 00:59:59' },   // meia-noite já passou em qualquer hora que o teste rode
     { campaign_id: C.cbo, spend: '42.10', impressions: '1200', inline_link_clicks: '25', hourly_stats_aggregated_by_advertiser_time_zone: '10:00:00 - 10:59:59' },
     { campaign_id: C.abo, spend: '40.00', impressions: '1000', inline_link_clicks: '10', hourly_stats_aggregated_by_advertiser_time_zone: '11:00:00 - 11:59:59' }] });
   if (p === 'act_111/insights' && q.get('time_increment') && !q.get('breakdowns')) return ok({ data: [
@@ -185,7 +185,7 @@ test('análise da campanha', async (t) => {
     assert.match(r.texto, /Faturamento:\s+R\$\s?839,76/);
     assert.match(r.texto, /ROAS:\s+11,65x/);
     assert.match(r.texto, /HORA A HORA/);
-    assert.match(r.texto, /09h\s+gasto R\$\s?30,00/);
+    assert.match(r.texto, /00h\s+gasto R\$\s?30,00/);
     assert.match(r.texto, /CONJUNTOS\n· Aberto 25-55 \(id 101\)/);
     assert.match(r.texto, /ANÚNCIOS[^\n]*\n· AD226\.1 \| TESTE[^\n]*1 vendas · R\$\s?839,76/);
   });

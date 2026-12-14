@@ -271,7 +271,8 @@ Stored on `sl_usuarios[].cargo`. Known values: `Diretoria`, `Gestor de Tráfego`
 - O corte é no servidor, dentro de `authUsuario` (`_limitadoPassa`): **rota nova nasce fechada** para essa pessoa. Para abrir, some em `_ROTAS_DO_LIMITADO` com a checagem do projeto; rota que aceita "sem projeto" ou id desconhecido devolve tudo, então a checagem vem antes.
 - Chave nova do store também nasce fechada: entre em `_LIMITE_POR_ITEM` (tem dono) ou `_LIMITE_GERAIS` (sem projeto). `projetos` é campo protegido em `PUT /api/store/sl_usuarios`.
 - Financeiro: só `GET /api/fin/resultado`, cortado no fim da rota, e a tela mostra só o DRE. Gestão: Programação, Riscos e Planejamento (`GESTAO_SOCIO_POR_PROJETO`).
-- Fora para essa pessoa: agente do WhatsApp, aviso de venda no celular e relatórios, porque falam da empresa toda. `test/socio-projeto.test.js`.
+- Fora para essa pessoa: agente do WhatsApp e relatórios, porque falam da empresa toda. `test/socio-projeto.test.js`.
+- Aviso de venda no celular (14/12/2026): só das vendas dos projetos dela (`_projetosDaVenda`: funil, senão o produto). Venda sem projeto ou de produto que está em dois projetos não avisa. `test/aviso-venda-projeto.test.js`.
 
 ### Auditoria IA (botão na Análise de tráfego, 08/11/2026)
 

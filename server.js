@@ -5200,11 +5200,38 @@ async function _pushEnviar(aparelhos, aviso) {
   }
   return { enviados, sumiram: sumiram.length, erros };
 }
+// De que projeto é a venda, pela mesma regra da aba Vendas (_pedidoDoProjetoFn): o funil por onde a pessoa passou, senão o
+// projeto do produto, senão os funis que vendem o produto. Vazio = não deu pra saber; mais de um = produto vendido em dois
+// projetos. Nos dois casos o sócio por projeto não é avisado: melhor faltar um aviso do que chegar a venda de outro projeto.
+function _projetosDaVenda(venda, db) {
+  const funis = (Array.isArray(db.store[KEY_FUNIS]) ? db.store[KEY_FUNIS] : []).filter(Boolean);
+  let funil = null;
+  if (venda.pedidoId && _pessoas()) {
+    const p = _q("SELECT funil FROM pedidos WHERE pedido=? AND pago=1 AND COALESCE(funil,'')<>'' ORDER BY em DESC LIMIT 1").get(String(venda.pedidoId).trim().slice(0, 60));
+    if (p) funil = p.funil;
+  }
+  let l;
+  if (funil) l = funis.filter(f => f.id === funil).map(f => f.projeto);
+  else {
+    const pr = _produtoDe(venda.produto, _produtosCfg(db));
+    l = pr && pr.projeto ? [pr.projeto] : [..._projetosDoProdutoFn(funis)(venda.produto)];
+  }
+  return [...new Set(l.map(_nrm))].filter((x, i, t) => x || t.length > 1);   // funil sem projeto junto com outro também é dúvida
+}
 // Nunca segura nem derruba o webhook: falha aqui só vira log.
 function _avisarVenda(venda, db) {
   try {
     const usuarios = Array.isArray(db.store.sl_usuarios) ? db.store.sl_usuarios : [];
-    const aparelhos = _pushAparelhos(db).filter(a => { const u = usuarios.find(x => x.id === a.userId); return u && CARGOS_NEGOCIO.has(u.cargo) && !_projetosDoLimite(u); });   // o aviso não diz de que projeto é a venda
+    let projetos = null;   // só procura o projeto da venda se tiver aparelho de sócio por projeto
+    const aparelhos = _pushAparelhos(db).filter(a => {
+      const u = usuarios.find(x => x.id === a.userId);
+      if (!u || u.ativo === false || !CARGOS_NEGOCIO.has(u.cargo)) return false;
+      const dele = _projetosDoLimite(u);
+      if (!dele) return true;
+      if (!projetos) projetos = _projetosDaVenda(venda, db);
+      const nomes = new Set(dele.map(_nrm));
+      return projetos.length > 0 && projetos.every(p => nomes.has(p));
+    });
     if (!aparelhos.length) return;
     const valor = Number(venda.valor).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     _pushEnviar(aparelhos, { titulo: 'Venda aprovada!', corpo: 'Valor: ' + valor, tag: 'venda-' + (venda.pedidoId || Date.now()) })
