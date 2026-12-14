@@ -323,6 +323,10 @@ Everything runs inside the single Node process — no external scheduler. If you
 - `_limparLixeiraAntiga` — every 6h, purges trash items older than 30 days.
 - `regras-trafego.js` `rodar` — every 60s, runs the active Regras de tráfego that are due (each has its own 15/30/60 min and time window). See below.
 
+### Testar o pixel da Meta (14/12/2026)
+
+`POST /api/projeto/capi/testar` (só o Dono), em Integrações › Compras pra Meta: `tipo:'visita'` manda um PageView montado no servidor pros pixels marcados na tela, sem página, sem venda e antes de salvar; sem `tipo`, reenvia a última venda do projeto. Evento com código de teste **também entra no pixel e a Meta usa nos anúncios** (documentação dela): nunca inventar uma compra como teste, e tirar o código antes de ligar os anúncios. `test/capi-teste.test.js`.
+
 ### Quiz com fotos (14/12/2026)
 
 Estilo escuro com foto em cada opção, pela referência que o Thiago mandou. O desenho é do `public/quiz-motor.js` (o mesmo arquivo na página `/q/` e na prévia do editor) e nada disso muda um quiz antigo: tudo é campo novo e opcional.

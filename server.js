@@ -16921,7 +16921,8 @@ function _capiProjeto(dbj, funil, produto) {
 // Cada destino é um pixel da Meta: o id (público, vai na página) e, se quiser,
 // o token da API de Conversões gerado no próprio pixel — com ele dá pra mandar
 // as compras sem conectar a BM. Sem token, usa o da conexão da BM. Com código
-// de teste, tudo vai só pra aba "Eventos de teste" da Meta (nada conta).
+// de teste, dá pra ver chegando na aba "Eventos de teste" da Meta. A Meta usa
+// esses eventos nos anúncios do mesmo jeito (documentação dela, 14/12/2026).
 // "Na página": o pixel do TMX também carrega o Pixel da Meta nas páginas e
 // dispara com o mesmo id do servidor, e a Meta junta os dois.
 // ══════════════════════════════════════════════════════
@@ -17095,7 +17096,7 @@ setInterval(() => _capiFilaEnviar().catch(e => console.error('[CAPI] fila:', e.m
 
 // ── O modo de cada projeto ──
 // comparacao: monta e não envia · teste: envia com o código de teste (aparece
-// só em "Eventos de teste" da Meta, não conta pra campanha) · enviando: de
+// na aba "Eventos de teste" da Meta, que também usa nos anúncios) · enviando: de
 // verdade · desligado: nem monta. Sem modo próprio, vale o geral.
 const CAPI_MODOS = ['desligado', 'comparacao', 'teste', 'enviando'];
 function _capiModo(cfg, projeto) {
@@ -24567,7 +24568,7 @@ app.post('/api/projeto/config', authMeta, (req, res) => {
         if (antes && b.antecipar !== true) return res.status(400).json({ error: 'O envio de verdade libera ' + (libera ? 'em ' + new Date(libera).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : 'depois de cadastrar o destino') + ', depois de 7 dias comparando com a Utmify.' });
         if (antes) b._antecipado = true;
         const comCod = dests.filter(d => d.testCode);
-        if (comCod.length) return res.status(400).json({ error: 'O destino ' + (comCod[0].nome || comCod[0].pixel) + ' ainda tem código de teste: com ele nada conta. Apague o código em Integrações → Destinos antes de enviar de verdade.' });
+        if (comCod.length) return res.status(400).json({ error: 'O destino ' + (comCod[0].nome || comCod[0].pixel) + ' ainda tem código de teste. A Meta pede pra tirar antes de valer: apague o código no ✎ do destino e salve.' });
       }
       capi.modos = Object.assign({}, capi.modos); capi.modos[projeto] = b.modo;
     }
@@ -24581,25 +24582,39 @@ app.post('/api/projeto/config', authMeta, (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// Teste na hora: manda a compra mais recente do projeto pra "Eventos de teste" de
-// cada destino dele, com o código de teste do destino. Sem esperar uma venda nova
-// e sem contar pra campanha. A compra continua como estava (não muda o status).
-// Destino sem código de teste fica de fora: sem o código, a compra contaria de verdade.
+// Teste na hora, com o código de teste do destino (14/12/2026). Dois jeitos:
+// · visita: um PageView montado aqui, sem precisar de página nem de venda. Vale pro destino marcado na tela, salvo ou não.
+// · venda: a compra mais recente do projeto, como está guardada (não muda o status).
+// Evento de teste também entra no pixel e a Meta usa nos anúncios: por isso nunca se inventa uma compra.
 app.post('/api/projeto/capi/testar', authDiretoria, async (req, res) => {
   try {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
-    const projeto = String((req.body || {}).projeto || '').slice(0, 80);
+    const b = req.body || {}, projeto = String(b.projeto || '').slice(0, 80), visita = b.tipo === 'visita';
     if (!projeto) return res.status(400).json({ error: 'Diga o projeto.' });
     const db = readDB(), cfg = _capiCfg(db), mc = _metaCfg(db);
-    const dests = _destinosDoProjeto(db, cfg, projeto);
-    if (!dests.length) return res.status(400).json({ error: 'Este projeto ainda não tem destino salvo. Marque o pixel e clique em Salvar antes de testar.' });
-    if (!dests.some(d => d.testCode)) return res.status(400).json({ error: 'Coloque o código de teste no destino (Gerenciador de Eventos → Eventos de teste) antes. Sem ele a compra contaria de verdade.' });
-    const ev = _q('SELECT id, payload, criado FROM capi_eventos WHERE projeto=? AND payload IS NOT NULL ORDER BY criado DESC LIMIT 1').get(projeto);
-    if (!ev) return res.status(400).json({ error: 'Nenhuma compra deste projeto foi montada ainda.' });
-    const payload = JSON.parse(ev.payload), resultados = [];
+    const marcados = Array.isArray(b.destinos) ? b.destinos.map(String) : null;
+    const dests = visita && marcados ? _destinos(db).filter(d => marcados.indexOf(d.id) >= 0) : _destinosDoProjeto(db, cfg, projeto);
+    if (!dests.length) return res.status(400).json({ error: visita ? 'Marque o pixel que você quer testar.' : 'Este projeto ainda não tem destino salvo. Marque o pixel e clique em Salvar antes de testar.' });
+    if (!dests.some(d => d.testCode)) return res.status(400).json({ error: 'Coloque antes o código de teste no ✎ do destino (Gerenciador de Eventos → Eventos de teste). É com ele que o evento aparece nessa aba.' });
+    let payload, evento;
+    if (visita) {
+      const et = (Array.isArray(db.store[KEY_FUNIS]) ? db.store[KEY_FUNIS] : []).filter(f => f && f.projeto === projeto)
+        .reduce((l, f) => l.concat(f.etapas || []), []).find(e => e && e.url && e.tipo !== 'fonte');
+      const ip = _ipDe(req), ua = String(req.headers['user-agent'] || '').slice(0, 400);
+      evento = 'teste_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
+      payload = { event_name: 'PageView', event_time: Math.floor(Date.now() / 1000), event_id: evento, action_source: 'website', user_data: { external_id: [_sha(evento)] } };
+      if (ip) payload.user_data.client_ip_address = ip;
+      if (ua) payload.user_data.client_user_agent = ua;
+      if (et) payload.event_source_url = 'https://' + _normPg(et.url);
+    } else {
+      const ev = _q('SELECT id, payload, criado FROM capi_eventos WHERE projeto=? AND payload IS NOT NULL ORDER BY criado DESC LIMIT 1').get(projeto);
+      if (!ev) return res.status(400).json({ error: 'Este projeto ainda não tem nenhuma venda. Use "Mandar visita de teste".' });
+      evento = ev.id; payload = JSON.parse(ev.payload);
+    }
+    const resultados = [];
     for (const d of dests) {
       const nome = d.nome || d.pixel;
-      if (!d.testCode) { resultados.push({ nome, erro: 'sem código de teste: ficou de fora pra não contar de verdade' }); continue; }
+      if (!d.testCode) { resultados.push({ nome, erro: 'sem código de teste: ficou de fora' }); continue; }
       const tk = _destinoToken(d, mc);
       if (!tk) { resultados.push({ nome, erro: 'sem token: cole o token do pixel no destino' }); continue; }
       try {
@@ -24610,10 +24625,11 @@ app.post('/api/projeto/capi/testar', authDiretoria, async (req, res) => {
         else resultados.push({ nome, ok: true, recebidos: j.events_received || 0, codigo: d.testCode });
       } catch (e) { resultados.push({ nome, erro: e.message }); }
     }
-    const cd = payload.custom_data || {};
-    audit(db, 'capi_teste_enviado', projeto, { evento: ev.id, destinos: resultados.map(x => x.nome + (x.ok ? ' ok' : ' erro')) }, req.user);
+    const cd = payload.custom_data || {}, salvos = ((cfg.destinos || {})[projeto]) || [];
+    audit(db, 'capi_teste_enviado', projeto, { evento, tipo: visita ? 'visita' : 'venda', destinos: resultados.map(x => x.nome + (x.ok ? ' ok' : ' erro')) }, req.user);
     writeDB(db);
-    res.json({ ok: true, venda: (cd.content_name || 'Compra') + ' · R$ ' + String(cd.value || 0).replace('.', ',') + ' · ' +
+    res.json({ ok: true, tipo: visita ? 'visita' : 'venda', evento: payload.event_name, faltaSalvar: dests.some(d => !d.legado && salvos.indexOf(d.id) < 0),
+      venda: visita ? '' : (cd.content_name || 'Compra') + ' · R$ ' + String(cd.value || 0).replace('.', ',') + ' · ' +
       new Date((payload.event_time || 0) * 1000 - 3 * 3600000).toISOString().slice(0, 16).replace('T', ' ').split(' ').map((x, i) => i ? x : x.split('-').reverse().join('/')).join(' '),
       resultados });
   } catch (e) { res.status(500).json({ error: e.message }); }

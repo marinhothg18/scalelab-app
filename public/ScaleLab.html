@@ -4047,7 +4047,7 @@ body:not(.light-mode) .fi-novo,
 body:not(.light-mode) .fi-plat .ic,
 body:not(.light-mode) .fi-sec i,
 body:not(.light-mode) .fn-aba.on,
-body:not(.light-mode) .fn-btn,
+body:not(.light-mode) .fn-btn:not(.g),
 body:not(.light-mode) .fn-filtro.on,
 body:not(.light-mode) .fn-passo,
 body:not(.light-mode) .fn-pessoa:hover .fn-verficha,
@@ -42092,7 +42092,7 @@ function vdCapiHtml(d){
       : 'Venda de antes de 19/10: o evento é montado nas vendas que chegam a partir de agora.';
     return '<div class="v2-rot vd-sec">Meta · API de Conversões</div><div class="fx-sub">'+pq+'</div>';
   }
-  var ST = { enviado:['ok', 'Enviado pra Meta'], teste:['ok', 'Enviado em teste: só aparece em Eventos de teste'], pendente:['neu', 'Na fila pra enviar'],
+  var ST = { enviado:['ok', 'Enviado pra Meta'], teste:['ok', 'Enviado com código de teste: dá pra ver em Eventos de teste'], pendente:['neu', 'Na fila pra enviar'],
     erro:['warn', 'A Meta recusou, tentando de novo'], falhou:['bad', 'A Meta recusou 5 vezes'], comparacao:['neu', 'Modo comparação: não foi enviado'] };
   var st = ST[c.status] || ST.comparacao;
   return '<div class="v2-rot vd-sec">Meta · API de Conversões</div>'+
@@ -42371,7 +42371,7 @@ function _cardDestinos(d){
 function dsLinha(x){
   var pills = [x.temToken ? '<span class="v2-pill ok" title="Token da API de Conversões do próprio pixel">token '+fnEsc(x.tokenFim)+'</span>'
                           : '<span class="v2-pill neu" title="Sem token próprio: usa a conexão da BM">usa a BM</span>'];
-  if(x.testCode) pills.push('<span class="v2-pill warn" title="Com código de teste, tudo vai só pra Eventos de teste: nada conta">teste '+fnEsc(x.testCode)+'</span>');
+  if(x.testCode) pills.push('<span class="v2-pill warn" title="Com código de teste, os eventos aparecem em Eventos de teste. Tire antes de ligar os anúncios">teste '+fnEsc(x.testCode)+'</span>');
   if(x.naPagina) pills.push('<span class="v2-pill neu">carrega na página</span>');
   (x.projetos || []).forEach(function(p){ pills.push('<span class="v2-pill neu">'+fnEsc(p)+'</span>'); });
   return '<div class="ds-l"><span class="ds-ic" aria-hidden="true">∞</span><div class="ds-t"><b>'+fnEsc(x.nome)+'</b>'+
@@ -42400,7 +42400,7 @@ function dsForm(x){
       '<small>Gerenciador de Eventos → Configurações do pixel → API de Conversões → Gerar token de acesso. Sem ele, usa a conexão da BM.</small></label>'+
     (x.temToken ? '<label class="ds-chk2"><input type="checkbox" id="ds-limpar"> Tirar o token deste destino (passa a usar a BM)</label>' : '')+
     '<label class="ds-f"><span>Código de evento de teste <i>opcional</i></span><input class="fi mono" id="ds-teste" value="'+fnEsc(x.testCode || '')+'" placeholder="TEST12345">'+
-      '<small>Só enquanto você confere na aba "Eventos de teste" da Meta. Apague depois: com ele, nada conta.</small></label>'+
+      '<small>Só enquanto você confere na aba "Eventos de teste" da Meta. Apague antes de ligar os anúncios.</small></label>'+
     '<label class="ds-chk"><input type="checkbox" id="ds-pagina"'+(x.naPagina ? ' checked' : '')+'><span><b>Carregar também na página</b>'+
       '<small>O pixel da SCALROI carrega o Pixel da Meta nas páginas e dispara com o mesmo id do servidor: a Meta junta os dois e conta uma vez só. Página que já tem o Pixel da Meta instalado por fora fica como está. Deixe desligado enquanto a Utmify estiver nas páginas.</small></span></label>'+
     '<div class="ds-res" id="ds-res" role="status"></div>'+
@@ -42437,7 +42437,7 @@ function dsAtualizarTelas(){
   if(dsDepois){ var f = dsDepois; dsDepois = null; f(); }
   else if(typeof fnAbaAtual !== 'undefined' && fnAbaAtual === 'config' && document.getElementById('fn-p-config') && document.getElementById('fn-p-config').offsetParent) pcCarregar();
 }
-function pcDestino(id, on){ var i = pcSel.destinos.indexOf(id); if(on && i < 0) pcSel.destinos.push(id); if(!on && i >= 0) pcSel.destinos.splice(i, 1); }
+function pcDestino(id, on){ var i = pcSel.destinos.indexOf(id); if(on && i < 0) pcSel.destinos.push(id); if(!on && i >= 0) pcSel.destinos.splice(i, 1); pcVerTeste(); }
 
 // ══════════════════════════════════════════════════════
 // ── PROJETO → CONFIGURAR ──
@@ -42506,7 +42506,7 @@ function pcPintarPrevia(){
       p.nao.slice(0, 2).map(function(c){ return '<div class="fora">✕ '+fnEsc(c.nome)+' <i>sem a palavra: fica fora</i></div>'; }).join('')+'</div>' : '');
 }
 function pcConta(conta, on){ var i = pcSel.contas.indexOf(conta); if(on && i < 0) pcSel.contas.push(conta); if(!on && i >= 0) pcSel.contas.splice(i, 1); pcPintarPrevia(); }
-function pcModo(m){ pcSel.modo = m; var t = document.getElementById('pc-teste'); if(t) t.style.display = m === 'teste' ? '' : 'none'; }
+function pcModo(m){ pcSel.modo = m; pcVerTeste(); }
 // Liga o envio de verdade antes da semana de comparação. Sem código de teste no
 // destino e com a confirmação de que a Utmify parou de mandar pro mesmo pixel.
 async function pcAntecipar(bt){
@@ -42514,7 +42514,7 @@ async function pcAntecipar(bt){
   var sel = dsl.filter(function(x){ return pcSel.destinos.indexOf(x.id) >= 0; });
   if(!sel.length){ toastFn('Marque o destino e salve antes.'); return; }
   var comCod = sel.filter(function(x){ return x.testCode; });
-  if(comCod.length){ alert('Antes, tire o código de teste do destino '+comCod[0].nome+': clique no ✎, apague o código e salve. Com o código, nada conta pras campanhas.'); return; }
+  if(comCod.length){ alert('Antes, tire o código de teste do destino '+comCod[0].nome+': clique no ✎, apague o código e salve. A Meta pede pra tirar antes de valer.'); return; }
   var nomes = sel.map(function(x){ return x.nome; }).join(', ');
   if(!(await tmxConfirmar('Ligar AGORA o envio de verdade das compras de '+fnProj+' pra Meta (pixel '+nomes+')?\n\n'+
     '• Desligue ANTES o envio de compras da Utmify pra esse pixel. Se os dois mandarem, a Meta conta cada venda duas vezes.\n'+
@@ -42526,16 +42526,23 @@ async function pcAntecipar(bt){
     .then(mcResposta).then(function(){ toastFn('Envio de verdade ligado'); pcCarregar(); })
     .catch(function(e){ bt.disabled = false; var o = document.getElementById('pc-res'); if(o) o.innerHTML = '<span style="color:var(--v2-laranja,#F59E0B)">Não ligou: '+fnEsc(e.message)+'</span>'; else toastFn('Não ligou: '+e.message); });
 }
-function pcTestarEnvio(bt){
+// Os botões de teste aparecem no modo Teste ou quando um pixel marcado tem código de teste.
+function pcPodeTestar(){
+  return pcSel.modo === 'teste' || ((pcDados && pcDados.destinos) || []).some(function(x){ return x.testCode && pcSel.destinos.indexOf(x.id) >= 0; });
+}
+function pcVerTeste(){ var t = document.getElementById('pc-teste'); if(t) t.style.display = pcPodeTestar() ? '' : 'none'; }
+function pcTestarEnvio(bt, tipo){
   var o = document.getElementById('pc-teste-res'), rot = bt.textContent;
   bt.disabled = true; bt.textContent = 'Mandando…';
-  fetch(API_BASE+'/api/projeto/capi/testar', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ projeto: fnProj }) })
+  fetch(API_BASE+'/api/projeto/capi/testar', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ projeto: fnProj, tipo: tipo, destinos: tipo === 'visita' ? pcSel.destinos : undefined }) })
     .then(mcResposta).then(function(d){
       bt.disabled = false; bt.textContent = rot;
+      var chegou = (d.resultados || []).some(function(x){ return x.ok; });
       if(o) o.innerHTML = (d.resultados || []).map(function(x){
-          return x.ok ? '<div style="color:var(--v2-verde,#22C55E)">✓ <b>'+fnEsc(x.nome)+'</b>: a Meta recebeu. Abra "Eventos de teste" no Gerenciador de Eventos (código '+fnEsc(x.codigo)+').</div>'
+          return x.ok ? '<div style="color:var(--v2-verde,#22C55E)">✓ <b>'+fnEsc(x.nome)+'</b>: a Meta recebeu. Na aba "Eventos de teste" do pixel (código '+fnEsc(x.codigo)+'), procure '+fnEsc(d.evento || 'o evento')+'.</div>'
                       : '<div style="color:var(--v2-laranja,#F59E0B)"><b>'+fnEsc(x.nome)+'</b>: '+fnEsc(x.erro)+'</div>'; }).join('')+
-        (d.venda ? '<div class="fx-sub">Compra usada: '+fnEsc(d.venda)+'</div>' : '');
+        (d.venda ? '<div class="fx-sub">Compra usada: '+fnEsc(d.venda)+'</div>' : '')+
+        (chegou && d.faltaSalvar ? '<div style="color:var(--v2-laranja,#F59E0B)">Falta clicar em <b>Salvar</b> no fim da página. Sem salvar, este projeto não manda as vendas pra esse pixel.</div>' : '');
     })
     .catch(function(e){ bt.disabled = false; bt.textContent = rot; if(o) o.innerHTML = '<span style="color:var(--v2-laranja,#F59E0B)">'+fnEsc(e.message)+'</span>'; });
 }
@@ -42579,7 +42586,7 @@ function pcPintar(){
     '<div class="v2-rot" style="margin-bottom:6px">Destinos (pixels que recebem as compras)</div>'+pxSel+
     '<div class="pc-rads">'+
       rad('comparacao', 'Comparação', 'Monta o evento e não envia. Dá pra ver em cada venda.')+
-      rad('teste', 'Teste', 'Envia com o código de teste do destino: aparece só em "Eventos de teste" da Meta, não conta pra campanha.', !dsl.length)+
+      rad('teste', 'Teste', 'Envia com o código de teste do destino, pra você ver chegando em "Eventos de teste" da Meta. Depois de conferir, passe pra Enviando.', !dsl.length)+
       // já ligado (inclusive pelo "Liberar agora"): mostra como ligado, não como "libera em"
       rad('enviando', 'Enviando', d.modo === 'enviando' ? 'Ligado: cada venda nova vai pra Meta de verdade e conta pra otimizar as campanhas. A Utmify não pode mandar pro mesmo pixel.'
         : !dsl.length ? 'Cadastre um destino primeiro.' : !podeEnviar ? (libera ? 'Libera em '+v2Dia(_diaIso(libera))+', 7 dias depois de cadastrar o destino, comparando com a Utmify.' : 'Escolha um destino e salve.')+' Antes, desligar o envio da Utmify pra não contar duas vezes.' : 'De verdade: a Meta passa a usar estas compras pra otimizar. Desligue antes o envio da Utmify.', !podeEnviar && d.modo !== 'enviando')+
@@ -42587,10 +42594,11 @@ function pcPintar(){
       (dir && dsl.length && !podeEnviar && d.modo !== 'enviando' ? '<div style="margin:-2px 0 8px 30px"><button class="fn-btn g sm" onclick="pcAntecipar(this)">Liberar o envio agora</button></div>' : '')+
       rad('desligado', 'Desligado', 'Nem monta o evento.')+
     '</div>'+
-    // no modo Teste: manda a última compra pra "Eventos de teste" agora, sem esperar uma venda nova
-    (dir ? '<div id="pc-teste" style="margin-top:10px;'+(pcSel.modo === 'teste' ? '' : 'display:none')+'">'+
-      '<button class="fn-btn g sm" onclick="pcTestarEnvio(this)">Mandar a última venda como teste</button>'+
-      '<div class="fx-sub" style="margin-top:6px">Manda a compra mais recente deste projeto só pra "Eventos de teste" da Meta, com o código de teste do destino. Não conta pra campanha. Vale o que está salvo: salve antes de testar.</div>'+
+    // visita de teste: sai daqui, sem página e sem venda. A última venda só existe em projeto que já vendeu
+    (dir ? '<div id="pc-teste" style="margin-top:10px;'+(pcPodeTestar() ? '' : 'display:none')+'">'+
+      '<div class="lc-bts" style="margin:0"><button class="fn-btn sm" onclick="pcTestarEnvio(this, \'visita\')">Mandar visita de teste</button>'+
+        '<button class="fn-btn g sm" onclick="pcTestarEnvio(this, \'venda\')">Mandar a última venda</button></div>'+
+      '<div class="fx-sub" style="margin-top:6px">A visita sai daqui mesmo, sem precisar de página nem de venda, e aparece na aba "Eventos de teste" da Meta. Evento de teste também entra no pixel: a Meta pode usar nos anúncios.</div>'+
       '<div id="pc-teste-res" style="margin-top:6px;font-size:12.5px"></div></div>' : '')+
     '</div>'+
     '<div class="capi-card"><div class="capi-cab"><div><b>Comparação com a Utmify</b><span>Últimos 7 dias</span></div></div>'+
