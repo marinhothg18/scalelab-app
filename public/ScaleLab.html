@@ -3594,6 +3594,14 @@ a.cp-pdf{text-decoration:none;display:inline-flex;align-items:center}
 .cp-link{margin-top:10px;background:none;border:0;color:var(--accent);font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;padding:0}
 /* a análise */
 .cp-s{margin:18px 0 8px}
+.cp-mud{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.cp-mud th{padding:8px 12px;font-size:11px;font-weight:700;color:var(--text2);text-align:left;border-bottom:1px solid var(--border);white-space:nowrap}
+.cp-mud td{padding:9px 12px;border-bottom:1px solid var(--v2-linha,var(--border));white-space:nowrap}
+.cp-mud .n{text-align:right} .cp-mud .q{padding-left:28px;color:var(--text2)} .cp-mud .h{color:var(--text2);font-weight:600;width:70px}
+.cp-mud td.de{color:var(--text2)} .cp-mud td b{font-weight:650}
+.cp-mud tr.dia td{background:var(--bg3);padding:10px 12px 7px;border-bottom:1px solid var(--border)} .cp-mud tr.dia b{font-size:12.5px;font-weight:700}
+.cp-mud tr.dia span{margin-left:10px;font-size:12px;color:var(--text2)} .cp-mud .vazio{color:var(--text2);padding:14px 12px}
+.cp-mud .pos,.cp-mud .neg{font-weight:700}
 /* controle na Meta: conjuntos, anúncios e orçamento */
 .cp-ctrl-topo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;font-size:12.5px;color:var(--text2)}
 .cp-ctrl{display:flex;flex-direction:column;gap:8px}
@@ -3942,13 +3950,73 @@ a.cp-pdf{text-decoration:none;display:inline-flex;align-items:center}
   .trs-filtros select{padding-left:6px;padding-right:2px}
   .trs-cx.trs-s4{grid-column:span 12}
 }
+@keyframes adsGira{to{transform:rotate(360deg)}}
+/* Análise de tráfego no celular (14/12/2026, pedido do Thiago): abas sem emoji, sem o aviso da fonte
+   (só volta se vier um alerta colorido) e os 3 filtros como botões. O funil e o resto ficam como estão. */
+@media (max-width:640px){
+  .ads-tab-ic{display:none}
+  #ads-selo-utmify{display:none}
+  #ads-selo-utmify:has(span[style*="color"]){display:block}
+  .trs .trs-filtros{background:none;border:0;padding:0;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .trs .trs-filtros label{position:relative;height:54px;box-sizing:border-box;border:1px solid var(--border);border-radius:12px;background:var(--bg2);padding:9px 8px 0 12px;font-size:11px;line-height:14px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+  .trs .trs-filtros select{-webkit-appearance:none;appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;padding:23px 26px 0 12px;border:0;border-radius:12px;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 9px top 29px/14px;font-size:14px;font-weight:600;color:var(--text);text-overflow:ellipsis;cursor:pointer}
+  .trs .trs-filtros .trs-limpar{grid-column:1/-1;justify-self:start}
+  /* os 4 números de cima: dois por linha, maiores, sem os centavos */
+  .trs .trs-k.trs-s2,.trs .trs-k.trs-s4{min-height:112px;padding:14px 13px;display:flex;flex-direction:column;justify-content:space-between}
+  .trs .trs-k.trs-s2 .v,.trs .trs-k.trs-s4 .v{font-size:27px;line-height:1.15;letter-spacing:-.02em;margin-top:8px}
+  .trs .trs-k .trs-cent{display:none}
+  /* período numa barra só, projeto e Atualizar da mesma altura, sem "Mais opções" (versão A, 15/12/2026) */
+  .ads-emo{display:none}
+  .ads-topo .ads-periodos{gap:2px!important;padding:3px;border-radius:12px;background:#EEF2F6;overflow:visible}
+  body:not(.light-mode) .ads-topo .ads-periodos{background:rgba(255,255,255,.07)}
+  .ads-topo .ads-periodos .ads-filter-btn{flex:1 1 0!important;min-width:0;height:34px;padding:0!important;border:0!important;border-radius:9px!important;background:transparent!important;color:var(--text2)!important;font-size:13px!important;font-weight:600;white-space:nowrap;box-shadow:none!important}
+  body .ads-topo .ads-periodos .ads-filter-btn.active{background:#22D94A!important;color:#04210E!important;box-shadow:0 1px 3px rgba(4,33,14,.18)!important}
+  .ads-topo #ads-projeto-wrap select{-webkit-appearance:none;appearance:none;height:44px;box-sizing:border-box;border-radius:12px!important;border:1px solid var(--border)!important;background:var(--bg2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") no-repeat right 12px center/14px!important;padding:0 34px 0 14px!important;font-size:15px!important;font-weight:600!important;color:var(--text)!important}
+  body #ads-refresh-btn{height:44px;min-height:44px;border-radius:12px!important;background:#22D94A!important;color:#04210E!important;border:0!important;box-shadow:none!important;padding:0 16px!important;font-size:14px!important;font-weight:700!important;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+  body #ads-refresh-btn::before{content:'';width:17px;height:17px;flex:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2304210E' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-2.6-6.4'/%3E%3Cpolyline points='21 3 21 9 15 9'/%3E%3C/svg%3E") center/contain no-repeat}
+  body #ads-refresh-btn[data-estado="pronto"]::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2304210E' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E")}
+  body #ads-refresh-btn[data-estado="carregando"]::before{animation:adsGira .9s linear infinite}
+  body #ads-refresh-btn:disabled{opacity:.75}
+  .ads-topo .ads-mais-bt{display:none!important}
+  .trs .trs-k.trs-s2 .v.trs-longo,.trs .trs-k.trs-s4 .v.trs-longo{font-size:22px}
+  .trs .trs-k.trs-s2 .v.trs-mlongo,.trs .trs-k.trs-s4 .v.trs-mlongo{font-size:18px}
+}
 /* ═══ CELULAR · alinhamento geral (08/11/2026). Tudo em ≤768px: o computador não muda. ═══ */
 .so-celular{ display:none; }
 .tema-chave{ margin-left:auto; width:36px; height:21px; border-radius:11px; background:var(--bg3); border:1px solid var(--border); position:relative; flex-shrink:0; transition:background .15s; box-sizing:border-box; }
 .tema-chave::after{ content:''; position:absolute; top:2px; left:2px; width:15px; height:15px; border-radius:50%; background:var(--text2); transition:transform .15s; }
 .light-mode .tema-chave{ background:#16A34A; border-color:#16A34A; }
 .light-mode .tema-chave::after{ transform:translateX(15px); background:#fff; }
+/* Dashboard no celular (14/12/2026): faturamento em destaque e atalhos depois dos números */
+.hf{ background:#0B1426; border-radius:20px; padding:20px 18px 6px; color:#fff; box-shadow:0 12px 32px rgba(11,20,38,.18); margin-bottom:12px; }
+body:not(.light-mode) .hf{ border:1px solid rgba(255,255,255,.09); box-shadow:none; }
+.hf-topo{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.hf-rot{ font-size:13px; font-weight:600; color:#94A3B8; }
+.hf-vendas{ height:24px; padding:0 10px; border-radius:12px; background:rgba(255,255,255,.08); font-size:12px; font-weight:600; color:#E2E8F0; display:inline-flex; align-items:center; white-space:nowrap; }
+.hf-val{ margin-top:6px; font-size:44px; line-height:52px; font-weight:700; letter-spacing:-1px; font-variant-numeric:tabular-nums; color:#fff; white-space:nowrap; }
+.hf-val.longo{ font-size:36px; }
+.hf-var{ margin-top:4px; font-size:13px; font-weight:600; color:#CBD5E1; }
+.hf-var.bom{ color:#4ADE80; } .hf-var.ruim{ color:#F87171; }
+.hf-linhas{ margin-top:16px; }
+.hf-linha{ height:50px; display:flex; align-items:center; gap:10px; border-top:1px solid rgba(255,255,255,.08); }
+.hf-linha svg{ width:18px; height:18px; flex-shrink:0; fill:none; stroke:#94A3B8; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+.hf-linha-rot{ flex:1; min-width:0; font-size:14px; color:#CBD5E1; }
+.hf-linha-val{ font-size:17px; font-weight:700; font-variant-numeric:tabular-nums; color:#fff; white-space:nowrap; }
+.hf-linha-val.pos{ color:#4ADE80; } .hf-linha-val.neg{ color:#F87171; }
+.hf-pill-box{ width:62px; flex-shrink:0; display:flex; justify-content:flex-end; }
+.hf-pill{ height:22px; padding:0 7px; border-radius:11px; font-size:11.5px; font-weight:700; display:inline-flex; align-items:center; white-space:nowrap; background:rgba(255,255,255,.08); color:#CBD5E1; }
+.hf-pill.bom{ background:rgba(74,222,128,.14); color:#4ADE80; } .hf-pill.ruim{ background:rgba(248,113,113,.14); color:#F87171; }
+.ha-tit{ font-size:13px; font-weight:700; color:var(--text2); margin:0 2px 8px; }
+.ha-fila{ display:flex; gap:8px; margin-bottom:18px; }
+.ha-bt{ flex:1 1 0; min-width:0; height:60px; border-radius:14px; border:1px solid var(--border); background:var(--bg2); color:var(--text); font:600 12px Inter,-apple-system,sans-serif; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; padding:0; cursor:pointer; }
+.ha-bt svg{ width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+.ha-bt.ha-pri{ background:#22D94A; border-color:#22D94A; color:#04210E; }
 @media (max-width:768px){
+  #home-foco.so-celular, #home-atalhos-cel.so-celular{ display:block; }
+  #home-kpi-row, #home-quick-actions{ display:none !important; }
+  .home-fonte-vendas{ display:none; }
+  #home-saudacao{ font-size:22px !important; }
+  #page-dashboard > div:first-child{ margin-bottom:16px !important; }
   .nav-item.so-celular{ display:flex; align-items:center; }
   /* iPhone: o app desenha embaixo do relógio e da barrinha de baixo. Em aparelho sem isso, o env() vale 0. */
   .mobile-topbar{ height:calc(52px + env(safe-area-inset-top,0px)); padding-top:env(safe-area-inset-top,0px); box-sizing:border-box; }
@@ -4593,7 +4661,18 @@ body.light-mode #spy-app{--sp-roxo:#7C3AED;--sp-verde:#16A34A;--sp-verm:#DC2626;
       <div id="home-kpi-row" style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:6px;">
         <!-- populado por renderHome() -->
       </div>
+      <!-- Celular (14/12/2026, decisão do Thiago): o faturamento em destaque no lugar dos 4 cartões, e os atalhos descem -->
+      <div id="home-foco" class="so-celular"></div>
       <div id="home-kpi-fonte" style="font-size:11.5px;color:var(--text3);margin-bottom:18px;"></div>
+      <div id="home-atalhos-cel" class="so-celular">
+        <div class="ha-tit">Atalhos</div>
+        <div class="ha-fila">
+          <button type="button" id="home-qa-demanda-cel" class="ha-bt ha-pri" onclick="abrirNovaDemanda()"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Demanda</button>
+          <button type="button" class="ha-bt" onclick="goTo('criativos');setTimeout(function(){var b=document.querySelector('[onclick*=\'abrirNovaRemessa\']');if(b)b.click();},200)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>Criativo</button>
+          <button type="button" class="ha-bt" onclick="goTo('rituais')"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2.5 15 8.6 21.7 9.6 16.8 14.3 18 21 12 17.8 6 21 7.2 14.3 2.3 9.6 9 8.6 12 2.5"/></svg>Ritual</button>
+          <button type="button" class="ha-bt" onclick="goTo('chat')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Chat</button>
+        </div>
+      </div>
 
       <!-- 3 Colunas: Minhas Tarefas | Notificações | Demandas do Dia -->
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:22px;" id="home-3col">
@@ -6443,7 +6522,7 @@ body.light-mode #spy-app{--sp-roxo:#7C3AED;--sp-verde:#16A34A;--sp-verm:#DC2626;
             <button id="ads-puxar-utmify" onclick="puxarUtmifyPeriodo()" style="display:none;background:var(--bg3);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;" title="Busca esse período direto na Utmify agora">⤓ Puxar período</button>
             <button id="ads-preencher" onclick="adsPreencherHistorico()" style="display:none;background:var(--bg3);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;" title="Busca os dias que faltam na Utmify e guarda aqui, pra não dependerem mais dela">🗄 Guardar histórico</button>
           </div>
-          <button onclick="loadAdsMetrics()" id="ads-refresh-btn" style="background:var(--accent);color:#fff;border:none;border-radius:7px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;">🔄 Atualizar</button>
+          <button onclick="loadAdsMetrics()" id="ads-refresh-btn" style="background:var(--accent);color:#fff;border:none;border-radius:7px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;"><span class="ads-emo">🔄 </span>Atualizar</button>
           <!-- 🤖 Auditoria IA: análise profunda (todas as campanhas, criativos, VSL, TMX, histórico) -->
           <button id="ads-auditoria-ia-btn" onclick="abrirAuditoriaIA()" title="Análise profunda do projeto com IA" style="position:relative;background:linear-gradient(135deg,#0E9F35,#16A34A);color:#fff;border:none;border-radius:7px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(14,159,53,.25);display:inline-flex;align-items:center;gap:5px;">
             🤖 Auditoria IA
@@ -6465,11 +6544,11 @@ body.light-mode #spy-app{--sp-roxo:#7C3AED;--sp-verde:#16A34A;--sp-verm:#DC2626;
 
         <!-- TABS -->
         <div class="ads-abas" style="display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:16px;align-items:center;">
-          <button class="ads-tab" onclick="switchAdsTab('ofertas',this)">📦 Resumo</button>
-          <button class="ads-tab active" onclick="switchAdsTab('campanhas',this)">📢 Por Campanha</button>
-          <button class="ads-tab" onclick="switchAdsTab('anuncio',this)">🎯 Por Anúncio</button>
-          <button class="ads-tab" onclick="switchAdsTab('realtime',this)">🟢 Tempo Real</button>
-          <button class="ads-tab" id="ads-aba-regras" style="display:none" onclick="switchAdsTab('regras',this)">⚡ Regras</button>
+          <button class="ads-tab" onclick="switchAdsTab('ofertas',this)"><span class="ads-tab-ic">📦 </span>Resumo</button>
+          <button class="ads-tab active" onclick="switchAdsTab('campanhas',this)"><span class="ads-tab-ic">📢 </span>Por Campanha</button>
+          <button class="ads-tab" onclick="switchAdsTab('anuncio',this)"><span class="ads-tab-ic">🎯 </span>Por Anúncio</button>
+          <button class="ads-tab" onclick="switchAdsTab('realtime',this)"><span class="ads-tab-ic">🟢 </span>Tempo Real</button>
+          <button class="ads-tab" id="ads-aba-regras" style="display:none" onclick="switchAdsTab('regras',this)"><span class="ads-tab-ic">⚡ </span>Regras</button>
         </div>
 
         <div id="ads-selo-utmify" style="font-size:11px;color:var(--text2);margin:-8px 0 14px 0;"></div>
@@ -11476,6 +11555,41 @@ function _homeKpiCard(icone, label, valor, delta, corValor, corDeltaBg, corDelta
     + '</div>';
 }
 
+// Celular (14/12/2026): o faturamento grande num cartão escuro e uma linha por número.
+// Recebe { fat, inv, lucro, roas } no formato { atual, var } e vendas (número ou null).
+function _homeFoco(d){
+  var el = document.getElementById('home-foco');
+  if(!el || !d) return;
+  function cls(v, neutra){ if(v === null || v === undefined || v === 0 || !isFinite(v) || neutra) return ''; return v > 0 ? ' bom' : ' ruim'; }
+  function txt(v){ if(v === null || v === undefined || v === 0 || !isFinite(v)) return '—'; return (v > 0 ? '▲ +' : '▼ ') + v + '%'; }
+  var ic = {
+    inv: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>',
+    lucro: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12V8H6a2 2 0 0 1 0-4h12v4"/><path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>',
+    roas: '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>'
+  };
+  function linha(icone, rotulo, valor, v, neutra, corVal){
+    return '<div class="hf-linha">' + icone + '<span class="hf-linha-rot">' + rotulo + '</span>'
+      + '<span class="hf-linha-val' + (corVal || '') + '">' + valor + '</span>'
+      + '<span class="hf-pill-box"><span class="hf-pill' + cls(v, neutra) + '">' + txt(v) + '</span></span></div>';
+  }
+  var fat = d.fat || {}, inv = d.inv || {}, lucro = d.lucro || {}, roas = d.roas || {};
+  var valFat = _homeFormatBR(Number(fat.atual) || 0, 'R$');
+  var qV = Number(d.vendas) || 0;
+  var vFat = fat.var;
+  var temVarFat = vFat !== null && vFat !== undefined && vFat !== 0 && isFinite(vFat);
+  var nLucro = Number(lucro.atual) || 0;
+  el.innerHTML = '<section class="hf" aria-label="Faturamento de hoje">'
+    + '<div class="hf-topo"><span class="hf-rot">Faturamento de hoje</span>'
+    + (d.vendas !== null && d.vendas !== undefined ? '<span class="hf-vendas">' + qV + ' venda' + (qV === 1 ? '' : 's') + '</span>' : '') + '</div>'
+    + '<div class="hf-val' + (valFat.length > 11 ? ' longo' : '') + '">' + valFat + '</div>'
+    + (temVarFat ? '<div class="hf-var' + cls(vFat) + '">' + txt(vFat) + ' em relação a ontem</div>' : '')
+    + '<div class="hf-linhas">'
+    + linha(ic.inv, 'Investimento', _homeFormatBR(Number(inv.atual) || 0, 'R$'), inv.var, true)
+    + linha(ic.lucro, 'Lucro', _homeFormatBR(nLucro, 'R$'), lucro.var, false, nLucro >= 0 ? ' pos' : ' neg')
+    + linha(ic.roas, 'ROAS', _homeFormatBR(Number(roas.atual) || 0, 'x'), roas.var, false)
+    + '</div></section>';
+}
+
 // Cache simples pros KPIs vindos do RedTrack (5 minutos)
 var _homeKPICacheRT = { ts: 0, data: null };
 var _homeKPICacheUt = { ts: 0, data: null };
@@ -11673,6 +11787,8 @@ function renderHome(){
   // Esconde botão "+ Demanda" para quem não é gestor (Diretoria ou Sócio)
   var btnNovaDem = document.getElementById('home-qa-demanda');
   if(btnNovaDem) btnNovaDem.style.display = _ehGestor() ? '' : 'none';
+  var btnNovaDemCel = document.getElementById('home-qa-demanda-cel');
+  if(btnNovaDemCel) btnNovaDemCel.style.display = _ehGestor() ? '' : 'none';
   // Esconde card "Em Risco" para não-Diretoria (é da Gestão: o Sócio não vê)
   var cardRisco = document.getElementById('home-risco');
   if(cardRisco) cardRisco.style.display = isDir ? '' : 'none';
@@ -11721,10 +11837,13 @@ function renderHome(){
                            dLucro.txt, rtK.lucro.atual>=0?'var(--green)':'var(--red)', dLucro.bg, dLucro.fg, 'rgba(229,72,77,.18)')
             + _homeKpiCard('📈', 'ROAS do Dia', _homeFormatBR(rtK.roas.atual, 'x'),
                            dRoas.txt, null, dRoas.bg, dRoas.fg, 'rgba(14,159,53,.25)');
+          _homeFoco({ fat: rtK.faturamento, inv: rtK.investimento, lucro: rtK.lucro, roas: rtK.roas, vendas: rtK.vendas });
           var rodape = document.getElementById('home-kpi-fonte');
           if(rodape){
-            var nVendas = rtK.vendas ? ' · ' + rtK.vendas + ' venda' + (rtK.vendas > 1 ? 's' : '') + ' aprovada' + (rtK.vendas > 1 ? 's' : '') : '';
-            rodape.textContent = (rtK.fonte === 'tmx' ? 'Hoje: faturamento da SCALROI, investimento da ' + (rtK.gasto === 'meta' ? 'Meta' : 'Utmify') + nVendas
+            var qV = Number(rtK.vendas) || 0;
+            // no celular as vendas já estão no cartão do faturamento
+            var nVendas = qV ? '<span class="home-fonte-vendas"> · ' + qV + ' venda' + (qV > 1 ? 's' : '') + ' aprovada' + (qV > 1 ? 's' : '') + '</span>' : '';
+            rodape.innerHTML = (rtK.fonte === 'tmx' ? 'Hoje: faturamento da SCALROI, investimento da ' + (rtK.gasto === 'meta' ? 'Meta' : 'Utmify') + nVendas
               : rtK.fonte === 'utmify' ? 'Hoje, pela Utmify' + nVendas
               : 'Hoje, pelo RedTrack') + ' · a variação compara com ontem';
           }
@@ -11746,6 +11865,7 @@ function renderHome(){
                    dLucro.txt, k.lucro.atual>=0?'var(--green)':'var(--red)', dLucro.bg, dLucro.fg, 'rgba(229,72,77,.18)')
     + _homeKpiCard('📈', 'ROAS do Dia', _homeFormatBR(k.roas.atual, 'x'),
                    dRoas.txt, null, dRoas.bg, dRoas.fg, 'rgba(14,159,53,.25)');
+  _homeFoco({ fat: { atual: k.lucro.atual + k.investimento.atual, var: null }, inv: k.investimento, lucro: k.lucro, roas: k.roas, vendas: null });
   } catch(e){ console.error('[HOME] KPI erro:', e); }
 
   try {
@@ -46309,7 +46429,8 @@ function _adsBotaoAtualizar(estado){
   const b = document.getElementById('ads-refresh-btn'); if(!b) return;
   clearTimeout(_adsBotaoT);
   b.disabled = estado === 'carregando';
-  b.textContent = estado === 'carregando' ? '⏳ Atualizando…' : estado === 'pronto' ? '✓ Atualizado' : '🔄 Atualizar';
+  var t = estado === 'carregando' ? ['⏳','Atualizando…'] : estado === 'pronto' ? ['✓','Atualizado'] : ['🔄','Atualizar'];
+  b.innerHTML = '<span class="ads-emo">'+t[0]+' </span>'+t[1]; b.setAttribute('data-estado', estado || '');
   if(estado === 'pronto') _adsBotaoT = setTimeout(function(){ _adsBotaoAtualizar(); }, 2000);
 }
 
@@ -47208,11 +47329,14 @@ function trsPct(x, c){ return x == null || !isFinite(x) ? '—' : (x*100).toLoca
 function trsX(v){ return v ? v.toFixed(2).replace('.',',')+'x' : '—'; }
 function trsCor(el, cl){ if(!el) return; el.classList.remove('trs-pos','trs-neg'); if(cl) el.classList.add(cl); }
 function trsTxt(id, t){ var e = document.getElementById(id); if(e) e.textContent = t; return e; }
+// Os centavos ficam num span: no celular somem, pro número caber maior (14/12/2026, decisão do Thiago)
+function trsDinheiro(id, t){ var e = document.getElementById(id); if(!e) return e; t = String(t); e.innerHTML = fnEsc(t).replace(/(,\d{2})$/, '<span class="trs-cent">$1</span>');
+  var n = t.replace(/,\d{2}$/, '').length; e.classList.toggle('trs-longo', n > 9 && n <= 11); e.classList.toggle('trs-mlongo', n > 11); return e; }
 function trsKpis(k){
   var fat = Number(k.faturamento)||0, g = Number(k.investimento)||0, lu = Number(k.lucro)||0, v = Number(k.vendas)||0, r = g > 0 ? fat/g : 0;
-  trsTxt('trs-k-fat', fmtAds(fat)); trsTxt('trs-k-gas', fmtAds(g));
+  trsDinheiro('trs-k-fat', fmtAds(fat)); trsDinheiro('trs-k-gas', fmtAds(g));
   trsCor(trsTxt('trs-k-roas', trsX(r)), r >= 1 ? 'trs-pos' : (r > 0 ? 'trs-neg' : ''));
-  trsCor(trsTxt('trs-k-luc', fmtAds(lu)), lu >= 0 ? 'trs-pos' : 'trs-neg');
+  trsCor(trsDinheiro('trs-k-luc', fmtAds(lu)), lu >= 0 ? 'trs-pos' : 'trs-neg');
   trsTxt('trs-k-ven', v.toLocaleString('pt-BR'));
   trsTxt('trs-k-cpa', v > 0 ? fmtAds(g/v) : '—');
   trsCor(trsTxt('trs-k-mar', fat > 0 ? trsPct(lu/fat) : '—'), fat > 0 ? (lu >= 0 ? 'trs-pos' : 'trs-neg') : '');
@@ -48618,7 +48742,21 @@ var CP_EXPLICA = {
   'Conversão do body':'Vendas (SCALROI) ÷ assistiram 75%', CTA:'Cliques no link ÷ assistiram 75%: o final chama pro clique?',
   'Conv. checkout':'Vendas (SCALROI) ÷ pessoas que clicaram em comprar (SCALROI)', 'Conv. cliques':'Vendas (SCALROI) ÷ cliques no link'
 };
-var cpAnalise = null, cpDiaVista = 'graf';
+var cpAnalise = null, cpDiaVista = 'graf', cpMudFiltro = 'tudo';
+// Orçamento e mudanças (15/12/2026, pedido do Thiago): só o que alguém fez (botão da SCALROI, Meta, Utmify).
+// Ficam de fora as idas e voltas de "processo pendente" que a Meta faz a cada mudança e, com a Meta conectada,
+// as leituras da sincronização (que repetiam a mesma mudança com o valor em dólar e oscilavam com o câmbio).
+function cpMudTemMeta(d){ return !!d && ((d.campanha && d.campanha.fonte === 'meta') || (d.mudancas || []).some(function(x){ return x.fonte === 'meta'; })); }
+function cpMudancaVale(x, temMeta){
+  if(/^status/.test(x.campo) && /pendente|in[ _]?process|processing|pending/i.test(String(x.de)+' '+String(x.para))) return false;
+  if(x.fonte === 'tmx' && x.desde){
+    if(temMeta) return false;
+    var de = Number(x.de), pa = Number(x.para);
+    if(/^(orc|bid|lance)/.test(x.campo) && de > 0 && pa > 0 && Math.abs(pa/de - 1) < 0.03) return false;   // só o câmbio mexendo
+  }
+  return true;
+}
+function cpMudancasValem(lista, temMeta){ return (lista || []).filter(function(x){ return cpMudancaVale(x, temMeta); }); }
 // Resultado por hora (01/12/2026, pedido do Thiago): um dia da campanha hora a hora, acumulado, como o gráfico da Utmify
 var cpDiaModo = 'dias', cpHoraDia = '', cpHorasCache = {};
 var cpAnaliseIdx = -1;
@@ -48677,10 +48815,25 @@ function cpPintarAnalise(){
   var dm = function(ms){ var x = new Date(ms); return String(x.getDate()).padStart(2,'0')+'/'+String(x.getMonth()+1).padStart(2,'0'); };
   var campo = { orc:'Orçamento', bid:'Bid cap', lance:'Lance', status:'Status', status_conjunto:'Conjunto', status_anuncio:'Anúncio', orc_conjunto:'Orçamento do conjunto' };
   var fv = function(cmp, v){ if(v === '' || v == null) return '—'; return /^status/.test(cmp) ? cpStatus(v)[0] : fmtAds(Number(v)); };
-  var mud = (d.mudancas || []).slice().reverse().map(function(x){
-    var filho = /_(conjunto|anuncio)$/.test(x.campo) && x.nome ? ' '+fnEsc(cpNomeCurto(x.nome)) : '';
-    return '<div class="v2-feed-i"><span class="v2-ic warn">✎</span><div><b>'+campo[x.campo]+filho+': '+(x.de !== '' ? fv(x.campo, x.de)+' → ' : '')+fv(x.campo, x.para)+'</b>'+
-      '<div class="sub">'+(x.fonte === 'utmify' ? 'feito pela Utmify, na hora exata' : x.fonte === 'meta' ? 'feito na Meta às '+hm(x.em) : (x.desde ? 'entre '+hm(x.desde)+' e '+hm(x.em)+' (a SCALROI confere a cada sincronização)' : x.fonte === 'tmx' ? 'feito pela SCALROI às '+hm(x.em) : 'visto às '+hm(x.em)))+'</div></div><span class="h">'+dm(x.em)+' '+hm(x.em)+'</span></div>'; }).join('');
+  var mudOk = cpMudancasValem(d.mudancas, cpMudTemMeta(d)).slice().reverse();
+  var ehOrc = function(c){ return /^(orc|bid|lance)/.test(c); };
+  var mudVis = mudOk.filter(function(x){ return cpMudFiltro === 'tudo' || (cpMudFiltro === 'orc' ? ehOrc(x.campo) : /^status/.test(x.campo)); });
+  var semana = ['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'], porDiaMud = [];
+  mudVis.forEach(function(x){ var k = dm(x.em), g = porDiaMud[porDiaMud.length-1]; if(!g || g.k !== k){ g = { k: k, rot: semana[new Date(x.em).getDay()]+', '+k, l: [] }; porDiaMud.push(g); } g.l.push(x); });
+  var varPct = function(x){ var de = Number(x.de), pa = Number(x.para); if(!ehOrc(x.campo) || x.de === '' || !(de > 0) || !isFinite(pa)) return '';
+    var v = pa/de - 1, t = (v >= 0 ? '+' : '−')+Math.abs(v*100).toLocaleString('pt-BR',{maximumFractionDigits:0})+'%';
+    return '<span class="'+(v >= 0 ? 'pos' : 'neg')+'">'+(v >= 0 ? '▲ ' : '▼ ')+t+'</span>'; };
+  var quemFez = function(x){ return x.fonte === 'utmify' ? 'Utmify' : x.fonte === 'meta' ? 'Na Meta' : x.desde ? 'visto entre '+hm(x.desde)+' e '+hm(x.em) : x.fonte === 'tmx' ? 'SCALROI' : 'visto às '+hm(x.em); };
+  var mud = !mudOk.length ? '' : '<div class="cp-rolo" style="max-height:none"><table class="cp-mud"><thead><tr><th>Quando</th><th>O que mudou</th><th class="n">Antes</th><th class="n">Depois</th><th class="n">Variação</th><th class="q">Quem fez</th></tr></thead><tbody>'+
+    (porDiaMud.length ? porDiaMud.map(function(g){
+      var orcs = g.l.filter(function(x){ return x.campo === 'orc'; }), res = g.l.length+(g.l.length === 1 ? ' mudança' : ' mudanças');
+      if(orcs.length > 1){ var ini = orcs[orcs.length-1], fim = orcs[0];
+        if(ini.de !== '' && Number(ini.de) > 0) res += ' · orçamento de '+fv('orc', ini.de)+' para '+fv('orc', fim.para)+' ('+varPct({ campo:'orc', de: ini.de, para: fim.para }).replace(/<[^>]+>|[▲▼] /g, '')+')'; }
+      return '<tr class="dia"><td colspan="6"><b>'+g.rot+'</b><span>'+res+'</span></td></tr>'+g.l.map(function(x){
+        var filho = /_(conjunto|anuncio)$/.test(x.campo) && x.nome ? ' '+fnEsc(cpNomeCurto(x.nome)) : '';
+        return '<tr><td class="h">'+hm(x.em)+'</td><td><b>'+campo[x.campo]+filho+'</b></td><td class="n de">'+(x.de !== '' ? fv(x.campo, x.de) : '—')+'</td><td class="n"><b>'+fv(x.campo, x.para)+'</b></td>'+
+          '<td class="n">'+(varPct(x) || '—')+'</td><td class="q">'+quemFez(x)+'</td></tr>'; }).join(''); }).join('')
+    : '<tr><td colspan="6" class="vazio">Nenhuma mudança '+(cpMudFiltro === 'orc' ? 'de orçamento' : 'de status')+' no período.</td></tr>')+'</tbody></table></div>';
   var desde = d.registroDesde ? ' A SCALROI anota as mudanças desde '+dm(d.registroDesde)+' '+hm(d.registroDesde)+'.' : '';
   var adsSel = cpAdsDias ? cpAdsCache[cpAdsDias] || {} : d;
   // as métricas de cada anúncio, como na tabela de campanhas (27/11/2026, pedido do Thiago): a tabela rola pro lado
@@ -48734,7 +48887,9 @@ function cpPintarAnalise(){
       '<div class="cp-nota">Os 7 dias até '+dm(Date.parse(d.ate+'T12:00:00'))+'. Gasto da '+fonteGasto+'; faturamento da SCALROI. Clique num dia pra ver hora a hora.</div>'+(cpDiaVista === 'graf' ? cpGraficoDias(d) : cpTabelaDias(d)))+
     '<div class="v2-rot cp-s">Vendas por hora · '+dm(Date.parse(d.ate+'T12:00:00'))+'</div>'+cpGraficoHoras(d)+
     cpCtrlHtml(campCtrl)+
-    '<div class="v2-rot cp-s">Orçamento e mudanças</div>'+(mud || '<div class="cp-nota">Nenhuma mudança de orçamento, bid cap ou status vista no período.'+desde+'</div>')+
+    '<div class="v2-rot cp-s" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Orçamento e mudanças'+(mud ? ' <span class="cp-seg">'+[['tudo','Tudo'],['orc','Orçamento'],['status','Status']].map(function(x){
+      return '<button class="'+(cpMudFiltro === x[0] ? 'on' : '')+'" onclick="cpMudFiltro=\''+x[0]+'\';cpPintarAnalise()">'+x[1]+'</button>'; }).join('')+'</span>' : '')+'</div>'+
+      (mud || '<div class="cp-nota">Nenhuma mudança de orçamento, bid cap ou status feita no período.'+desde+'</div>')+
     (mud ? '<div class="cp-nota" style="margin-top:6px">'+desde.trim()+'</div>' : '')+
     '<div class="v2-rot cp-s" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Anúncios desta campanha <span class="cp-seg" style="margin-left:auto">'+
       [[0, 'Período'], [1, '1 dia'], [2, '2 dias'], [3, '3 dias'], [7, '7 dias']].map(function(x){
@@ -48890,7 +49045,7 @@ function cpGraficoHorasAcum(r, s, temFat, temG){
   var zero = mn < 0 ? '<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(0)+'" y2="'+Y(0)+'" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="3 3"/>' : '';
   var eixo = ''; for(var h = 0; h < 24; h += 2) eixo += '<text x="'+X(h)+'" y="'+(H-6)+'" text-anchor="middle" font-size="10" fill="currentColor" fill-opacity="'+(h > r.ateHora ? '.25' : '.6')+'">'+h+'h</text>';
   // mudanças de orçamento, lance e status da campanha naquele dia, na hora em que aconteceram
-  var mud = (r.mudancas || []).filter(function(m){ return !/_(conjunto|anuncio)$/.test(m.campo); }).map(function(m){
+  var mud = cpMudancasValem(r.mudancas, cpMudTemMeta(cpAnalise)).filter(function(m){ return !/_(conjunto|anuncio)$/.test(m.campo); }).map(function(m){
     var dt = new Date(m.em), hm = String(dt.getHours()).padStart(2,'0')+':'+String(dt.getMinutes()).padStart(2,'0'), xh = X(dt.getHours() + dt.getMinutes()/60);
     var rot = m.campo === 'orc' ? 'orçamento' : m.campo === 'bid' ? 'bid' : m.campo === 'lance' ? 'lance' : 'status';
     var txt = m.campo === 'orc' || m.campo === 'bid' || m.campo === 'lance' ? (m.de !== '' && m.de != null ? fmtAds(Number(m.de))+' → ' : '')+fmtAds(Number(m.para)) : cpStatus(m.para)[0];
@@ -48928,7 +49083,7 @@ function cpGraficoHoras(d){
     s += '<rect x="'+(x+2)+'" y="'+(H-B-alt)+'" width="'+(bw-4)+'" height="'+Math.max(alt, 1.5)+'" rx="2" fill="'+(v ? '#0EA5E9' : 'currentColor')+'"'+(v ? '' : ' fill-opacity=".12"')+'><title>'+String(h).padStart(2,'0')+'h às '+String(h+1).padStart(2,'0')+'h · '+v+' venda'+(v === 1 ? '' : 's')+(fh && fh[h] ? ' · '+fmtAds(fh[h]) : '')+'</title></rect>';
     if(h % 2 === 0) s += '<text x="'+(x+bw/2)+'" y="'+(H-6)+'" text-anchor="middle" font-size="9.5" fill="currentColor" fill-opacity="'+(ehHoje && h > hAgora ? '.25' : '.6')+'">'+h+'h</text>';
   }
-  (d.mudancas || []).forEach(function(m){
+  cpMudancasValem(d.mudancas, cpMudTemMeta(d)).forEach(function(m){
     if(/_(conjunto|anuncio)$/.test(m.campo)) return;   // o gráfico marca só o que mudou na campanha
     var dt = new Date(m.em); if(new Date(m.em - 3*3600000).toISOString().slice(0,10) !== d.ate) return;
     var xh = L + (dt.getHours() + dt.getMinutes()/60)*bw;

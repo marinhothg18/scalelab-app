@@ -4332,7 +4332,8 @@ async function _metaMudarOrcamento(b, quem, fator) {
     const n = META_NIVEIS[nivel], nome = String(b.nome || '').slice(0, 160), camp = nivel === 'campanha' ? id : _metaSoDigitos(b.camp);
     const mudanca = _metaAnotarMudanca(camp, nome, n.mudaOrc, deReal, paraReal);
     if (nivel === 'campanha' && _pessoas()) {
-      _q('UPDATE camp_estado SET orc=?, em=? WHERE id=?').run(valor, mudanca.em, id);
+      // em real, como a Utmify lê: em dólar, a próxima sincronização anotava "US$ 48 → R$ 275,90" como mudança nova
+      _q('UPDATE camp_estado SET orc=?, em=? WHERE id=?').run(paraReal != null ? paraReal : valor, mudanca.em, id);
       if (paraReal != null) _q('UPDATE meta_camp_dia SET ' + (orc.tipo === 'dia' ? 'orc' : 'orc_vida') + '=? WHERE id=? AND dia=(SELECT MAX(dia) FROM meta_camp_dia WHERE id=?)').run(paraReal, id, id);
     }
     if (_pessoas() && paraReal != null) _q('UPDATE ' + (nivel === 'campanha' ? 'meta_camp' : 'meta_conj') + ' SET ' + (orc.tipo === 'dia' ? 'orc' : 'orc_vida') + '=? WHERE id=?').run(paraReal, id);
@@ -7577,7 +7578,7 @@ function _campanhaHoras(id, dia, dir) {
       const h = new Date(p.em - 3 * 3600000).getUTCHours();
       vendas[h]++; fat[h] += Number(p.valor) || 0;
     });
-    mudancas = _q('SELECT campo, nome, de, para, em, fonte FROM camp_mudancas WHERE camp=? AND em BETWEEN ? AND ? ORDER BY em').all(id, ini, fim);
+    mudancas = _q('SELECT campo, nome, de, para, em, desde, fonte FROM camp_mudancas WHERE camp=? AND em BETWEEN ? AND ? ORDER BY em').all(id, ini, fim);
   }
   // hoje: só até a hora de agora (as horas que ainda não chegaram não viram linha caindo pra zero)
   const ateHora = dia === hoje ? new Date(agora - 3 * 3600000).getUTCHours() : 23;
@@ -7744,12 +7745,26 @@ async function _rotaCampanha(req, res, pelaMeta) {
 // dele (último anúncio clicado; pessoa ligada pelo sck, e-mail ou telefone).
 // As UTMs trazem o id no fim do nome ("… | 12/10|52569972976210") e espaços
 // soltos: compara sem eles, que é como a Utmify mostra.
+// Mudança que alguém fez (15/12/2026, pedido do Thiago): ficam de fora as idas e voltas de "processo pendente" da
+// Meta e, quando a campanha tem o histórico da Meta, as leituras da sincronização (repetiam a mudança com o valor em
+// dólar e oscilavam com o câmbio). A mesma regra está no app (cpMudancaVale).
+function _mudancaVale(x, temMeta) {
+  if (/^status/.test(x.campo) && /pendente|in[ _]?process|processing|pending/i.test(String(x.de) + ' ' + String(x.para))) return false;
+  if (x.fonte === 'tmx' && x.desde) {
+    if (temMeta) return false;
+    const de = Number(x.de), pa = Number(x.para);
+    if (/^(orc|bid|lance)/.test(x.campo) && de > 0 && pa > 0 && Math.abs(pa / de - 1) < 0.03) return false;
+  }
+  return true;
+}
 // a última mudança de orçamento/status de cada campanha no período (pro selo na tabela)
 function _comMudancas(lista, de, ate) {
   try {
     if (!_pessoas() || !lista.length) return lista;
     const per = _periodoMs(de, ate), ult = {};
-    _q("SELECT camp, campo, de, para, em, fonte FROM camp_mudancas WHERE em BETWEEN ? AND ? AND campo NOT IN ('status_conjunto','status_anuncio','orc_conjunto') ORDER BY em").all(per.ini, per.fim).forEach(x => { ult[x.camp] = x; });
+    _q(`SELECT camp, campo, de, para, em, desde, fonte, EXISTS(SELECT 1 FROM camp_mudancas m2 WHERE m2.camp=camp_mudancas.camp AND m2.fonte='meta') AS temMeta
+      FROM camp_mudancas WHERE em BETWEEN ? AND ? AND campo NOT IN ('status_conjunto','status_anuncio','orc_conjunto') ORDER BY em`).all(per.ini, per.fim)
+      .forEach(x => { if (_mudancaVale(x, !!x.temMeta)) { delete x.temMeta; delete x.desde; ult[x.camp] = x; } });
     lista.forEach(c => { if (c.campanhaId && ult[c.campanhaId]) c.mudanca = ult[c.campanhaId]; });
   } catch (e) {}
   return lista;
