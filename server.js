@@ -25012,6 +25012,33 @@ function _sementeTrocarFoto(arquivo, marca) {
   } catch (e) { console.error('[QUIZ] foto nova ' + arquivo + ' falhou:', e.message); }
 }
 if (SOU_TMX) { _sementeQuizzes('quizzes-eloisa.json', '.semente-quizzes-eloisa'); _sementeTrocarFoto('quizzes-eloisa.json', '.semente-quizzes-eloisa-foto2'); }
+// Coloca no ar os quizzes de uma semente (16/12/2026: o Thiago pediu "coloca os 4 quiz no ar"). Quiz sem
+// pixel da Meta recebe o pixel do projeto, se o projeto tiver um só; com mais de um, fica sem e avisa no log.
+function _sementeNoAr(arquivo, marca, projeto) {
+  try {
+    const fMarca = path.join(DATA_DIR, marca);
+    if (fs.existsSync(fMarca)) return;
+    const sem = JSON.parse(fs.readFileSync(path.join(__dirname, 'sementes', arquivo), 'utf8'));
+    const ids = new Set((sem.quizzes || []).map(q => q && q.id));
+    const db = readDB();
+    const lista = Array.isArray(db.store[KEY_QUIZZES]) ? db.store[KEY_QUIZZES] : [];
+    const pxs = [...new Set(_destinosDoProjeto(db, _capiCfg(db), projeto)
+      .filter(d => (d.rede || 'meta') === 'meta' && /^\d{6,20}$/.test(String(d.pixel || '').trim()))
+      .map(d => String(d.pixel).trim()))];
+    const px = pxs.length === 1 ? pxs[0] : '';
+    const alvo = lista.filter(q => q && ids.has(q.id));
+    alvo.forEach(q => {
+      q.ativo = true;
+      q.pixels = Object.assign({ meta: '', tiktok: '' }, q.pixels);
+      if (!String(q.pixels.meta || '').trim() && px) q.pixels.meta = px;
+      q._updatedAt = Date.now();
+    });
+    if (alvo.length) { db.store[KEY_QUIZZES] = lista; db.timestamps[KEY_QUIZZES] = now(); writeDB(db); }
+    fs.writeFileSync(fMarca, new Date().toISOString());
+    console.log('[QUIZ] no ar (' + arquivo + '): ' + alvo.length + ' quiz(zes) · pixel do projeto ' + (px ? 'posto (…' + px.slice(-4) + ')' : 'não posto (' + pxs.length + ' pixel(s) no projeto)'));
+  } catch (e) { console.error('[QUIZ] no ar ' + arquivo + ' falhou:', e.message); }
+}
+if (SOU_TMX) setImmediate(() => _sementeNoAr('quizzes-eloisa.json', '.semente-quizzes-eloisa-no-ar', 'ELOISA 21 DIAS'));
 
 // readDB lê e parseia o banco inteiro. A página do quiz recebe tráfego pago:
 // ler o banco por visitante derrubaria o servidor num pico de campanha. Os
