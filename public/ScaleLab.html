@@ -4374,6 +4374,51 @@ body.light-mode #spy-app{--sp-roxo:#7C3AED;--sp-verde:#16A34A;--sp-verm:#DC2626;
 @media (max-width:640px){#spy-app .sp-rx-lin{grid-template-columns:10px minmax(0,1fr) minmax(0,.8fr) 70px}#spy-app .sp-rx-lin .d,#spy-app .sp-rx-lin.sp-rx-cab span:nth-child(5){display:none}
   #spy-app .sp-rx-sem{grid-template-columns:1fr auto}#spy-app .sp-rx-sem .sp-rx-pilha,#spy-app .sp-rx-sem > span:last-child{grid-column:1/-1}#spy-app .sp-rx-g2,#spy-app .sp-rx-g3{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:640px){#spy-app .sp-tit{font-size:19px}#spy-app .sp-card{padding:14px}#spy-app .sp-aba.cfg{margin-left:0}}
+/* Prévia do criativo (16/12/2026): o clique no cartão abre o vídeo por cima da grade. Fica no body (fora do #spy-app,
+   que é redesenhado), então os tokens se repetem aqui. */
+#spy-previa{--sp-line:var(--border);--sp-ink:var(--text);--sp-mut:var(--text2);--sp-soft:var(--bg3);--sp-card:var(--card);--sp-roxo:#A78BFA;--sp-verde:#4ADE80;position:fixed;inset:0;z-index:9990;display:flex;align-items:center;justify-content:center;padding:24px;color:var(--sp-ink);font:13.5px Inter,sans-serif}
+body.light-mode #spy-previa{--sp-roxo:#7C3AED;--sp-verde:#16A34A}
+#spy-previa *{box-sizing:border-box}
+#spy-previa .fundo{position:absolute;inset:0;background:rgba(2,6,23,.74);backdrop-filter:blur(3px)}
+#spy-previa .caixa{position:relative;display:flex;width:100%;max-width:900px;max-height:calc(100vh - 48px);background:var(--sp-card);border:1px solid var(--sp-line);border-radius:16px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.45)}
+#spy-previa .midia{flex:0 0 auto;width:min(380px,44vw);background:#000;display:flex;align-items:center;justify-content:center}
+#spy-previa .midia video,#spy-previa .midia img{display:block;width:100%;max-height:calc(100vh - 48px);object-fit:contain;background:#000}
+#spy-previa .sem{width:100%;aspect-ratio:9/16;max-height:calc(100vh - 48px);background:#0B1426 center/cover no-repeat;display:flex;align-items:flex-end}
+#spy-previa .sem span{width:100%;padding:40px 16px 16px;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.85));color:#E2E8F0;font-size:12.5px;line-height:18px;font-weight:600}
+#spy-previa .sem.vazio{align-items:center;background:linear-gradient(165deg,#0B1426,#1E293B)}#spy-previa .sem.vazio span{background:none;padding:24px;text-align:center;color:#CBD5E1}
+#spy-previa .info{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:14px;padding:18px 20px 20px;overflow-y:auto}
+#spy-previa .topo{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#spy-previa .pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;color:#fff}
+#spy-previa .pill.n{background:var(--sp-soft);color:var(--sp-ink)}
+#spy-previa .nav{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--sp-mut);font-variant-numeric:tabular-nums}
+#spy-previa .bt{width:34px;height:34px;border-radius:8px;border:1px solid var(--sp-line);background:var(--sp-soft);color:var(--sp-ink);font:700 17px/1 Inter,sans-serif;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:none}
+#spy-previa .bt:hover:not(:disabled){border-color:#22D94A;color:var(--sp-verde)}
+#spy-previa .bt:disabled{opacity:.35;cursor:default}
+#spy-previa .bt.x{font-size:15px}
+#spy-previa .topo .x{margin-left:auto}#spy-previa .topo .nav + .x{margin-left:0}
+#spy-previa .pg{font-size:16px;font-weight:800;line-height:21px}
+#spy-previa .meta{font-size:12.5px;color:var(--sp-mut);line-height:18px;margin-top:2px}
+#spy-previa .meta a{color:var(--sp-verde)}
+#spy-previa .tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#spy-previa .fam{font-size:11px;letter-spacing:.04em;text-transform:uppercase;font-weight:800;color:var(--sp-roxo);margin-right:4px}
+#spy-previa .tag{display:inline-block;padding:3px 8px;border-radius:6px;font-size:11.5px;font-weight:600}
+#spy-previa .t-ang{background:rgba(139,92,246,.16);color:var(--sp-roxo)}#spy-previa .t-fmt{background:rgba(14,165,233,.16);color:#0EA5E9}#spy-previa .t-x{background:rgba(239,68,68,.14);color:#F87171}
+#spy-previa .rot{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--sp-mut);margin-bottom:6px}
+#spy-previa .copy{white-space:pre-wrap;line-height:20px;max-height:240px;overflow-y:auto;padding:12px 14px;border:1px solid var(--sp-line);border-radius:10px;background:var(--sp-soft)}
+#spy-previa .pe{margin-top:auto;display:flex;gap:8px;flex-wrap:wrap}
+#spy-previa .ir{height:40px;padding:0 16px;border-radius:9px;border:0;background:linear-gradient(135deg,#22D94A,#7CFF5A);color:#04210E;font:800 13.5px Inter,sans-serif;cursor:pointer;flex:1 1 auto}
+#spy-previa .ir:hover{filter:brightness(1.05)}
+#spy-previa button:focus-visible{outline:2px solid var(--sp-verde);outline-offset:2px}
+@media (max-width:700px){
+  #spy-previa{padding:0;align-items:stretch}
+  #spy-previa .caixa{flex-direction:column;max-width:none;max-height:none;height:100%;border-radius:0;border:0}
+  #spy-previa .midia{width:100%;flex:0 0 auto;max-height:52vh}
+  #spy-previa .midia video,#spy-previa .midia img{max-height:52vh}
+  #spy-previa .sem{max-height:52vh;aspect-ratio:auto;height:52vh}
+  #spy-previa .info{padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px))}
+  #spy-previa .copy{max-height:none}
+  #spy-previa .pe{position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom,0px));margin-bottom:calc(-16px - env(safe-area-inset-bottom,0px));padding:10px 0 calc(16px + env(safe-area-inset-bottom,0px));background:var(--sp-card)}
+}
 </style>
 </head>
 <body>
@@ -10235,10 +10280,11 @@ function spyVistaBiblioteca(v){
 }
 function spyFiltro(k, val){ _spy[k] = val; if(_spyDet && _spyVista()) _spyVista().innerHTML = spyHtmlBiblioteca(_spyDet); }
 function spyCartao(c){
+  _spyCards[c.id] = c;
   var ang = _spyEtq(c, 'angulo'), fmt = _spyEtq(c, 'formato'), k = _spyCor(c.familia && c.familia.id), st = SPY_ST[c.status] || SPY_ST.estavel;
   var fundo = c.thumb ? 'background-image:url('+_spyMidia(c.thumb)+')' : '';
   var fala = c.fala || c.copy || '';
-  return '<button class="sp-cc" onclick="spyAbrirCri(\''+c.id+'\')" aria-label="Abrir criativo">'+
+  return '<button class="sp-cc" data-id="'+_spyE(c.id)+'" onclick="spyPrevia(\''+c.id+'\',this)" aria-label="Ver prévia do criativo">'+
     '<div class="sp-th" style="--c1:'+k[0]+';--c2:'+k[1]+';'+fundo+'"><span class="st"><span class="sp-pill" style="background:'+st[2]+';color:#fff;">'+st[0]+'</span></span>'+
     '<span class="nads">'+c.anuncios_ativos+' '+(c.anuncios_ativos === 1 ? 'anúncio' : 'anúncios')+'</span>'+(c.tipo === 'video' && c.midia_status === 'ok' ? '<span class="play"><i></i></span>' : '')+
     (fala ? '<span class="fala">“'+_spyE(fala.slice(0, 120))+(fala.length > 120 ? '…' : '')+'”</span>' : '')+
@@ -10424,6 +10470,81 @@ async function spyBaixarVideos(id){
 async function spyProcessarBib(id){
   try{ var d = await _spyJson('/api/spy/bibliotecas/'+encodeURIComponent(id)+'/processar', 'POST', {}); _avisoTela(d.na_fila ? d.na_fila+' na fila' : 'Nada pendente'); spyRender(); }
   catch(e){ tmxAviso('Não consegui.\n\n'+e.message); }
+}
+
+// ══ Prévia do criativo (16/12/2026, pedido do Thiago) ══
+// O clique no cartão abre o vídeo por cima da grade, sem sair de onde está. "Ver criativo completo" leva pra tela com
+// transcrição, etiquetas e anúncios. ‹ › (e as setas do teclado) passam pros vizinhos da mesma grade. Usa só o que o
+// cartão já trouxe do servidor: nenhum pedido novo.
+var _spyCards = {}, _spyPv = null;
+function spyPrevia(id, el){
+  if(!_spyCards[id]){ spyAbrirCri(id); return; }
+  var grade = el && el.closest ? el.closest('.sp-grade') : null;
+  var ids = grade ? Array.prototype.map.call(grade.querySelectorAll('.sp-cc[data-id]'), function(b){ return b.getAttribute('data-id'); }) : [];
+  if(ids.indexOf(id) < 0) ids = [id];
+  if(!_spyPv){
+    var d = document.createElement('div'); d.id = 'spy-previa';
+    d.innerHTML = '<div class="fundo"></div><div class="caixa" role="dialog" aria-modal="true" aria-label="Prévia do criativo"></div>';
+    document.body.appendChild(d);
+    d.querySelector('.fundo').onclick = function(){ spyPreviaFechar(); };
+    _spyPv = { el:d, foco:document.activeElement, ov:document.documentElement.style.overflow };
+    document.documentElement.style.overflow = 'hidden';
+    window.addEventListener('keydown', _spyPvTecla, true);
+  }
+  _spyPv.ids = ids; _spyPv.id = id;
+  _spyPvMostrar();
+}
+function _spyPvMostrar(){
+  var p = _spyPv; if(!p) return;
+  var c = _spyCards[p.id]; if(!c){ spyPreviaFechar(); return; }
+  var i = p.ids.indexOf(p.id), n = p.ids.length, st = SPY_ST[c.status] || SPY_ST.estavel;
+  var ang = _spyEtq(c, 'angulo'), fmt = _spyEtq(c, 'formato');
+  var midia;
+  if(c.midia_status === 'ok' && c.tipo === 'video' && c.arquivo) midia = '<video controls playsinline preload="auto"'+(c.thumb ? ' poster="'+_spyMidia(c.thumb)+'"' : '')+' src="'+_spyMidia(c.arquivo)+'"></video>';
+  else if(c.midia_status === 'ok' && c.arquivo) midia = '<img src="'+_spyMidia(c.arquivo)+'" alt="Criativo">';
+  else {
+    var msg = c.tipo === 'texto' || c.midia_status === 'sem_midia' ? 'Anúncio só de texto: não tem vídeo nem imagem.'
+      : c.regra_video === '' ? 'Vídeo não baixado (abaixo da regra). Em "Ver criativo completo" dá pra baixar este.'
+      : c.midia_status === 'erro' ? 'Não consegui guardar o vídeo. Em "Ver criativo completo" dá pra tentar de novo.'
+      : 'O vídeo ainda não foi guardado.';
+    midia = '<div class="sem'+(c.thumb ? '" style="background-image:url('+_spyMidia(c.thumb)+')"' : ' vazio"')+'><span>'+msg+'</span></div>';
+  }
+  var dias = c.status === 'parou' ? 'ficou '+(c.dias_no_ar || 0)+' '+(c.dias_no_ar === 1 ? 'dia' : 'dias')+' no ar' : 'no ar há '+(c.dias_no_ar != null ? c.dias_no_ar : '—')+' '+(c.dias_no_ar === 1 ? 'dia' : 'dias');
+  var tags = (c.familia ? '<span class="fam">Família '+_spyE(c.familia.nome)+'</span>' : '')+(ang && ang.valor ? '<span class="tag t-ang">'+_spyE(ang.valor)+'</span>' : '')+
+    (fmt && fmt.valor ? '<span class="tag t-fmt">'+_spyE(fmt.valor)+'</span>' : '')+(c.nao_modelar ? '<span class="tag t-x">Não modelar</span>' : '');
+  var nav = n > 1 ? '<span class="nav"><button class="bt" onclick="spyPreviaPassar(-1)" aria-label="Criativo anterior"'+(i <= 0 ? ' disabled' : '')+'>‹</button>'+
+    '<span>'+(i + 1)+' de '+n+'</span><button class="bt" onclick="spyPreviaPassar(1)" aria-label="Próximo criativo"'+(i >= n - 1 ? ' disabled' : '')+'>›</button></span>' : '';
+  var cx = p.el.querySelector('.caixa');
+  cx.innerHTML = '<div class="midia">'+midia+'</div>'+
+    '<div class="info">'+
+      '<div class="topo"><span class="pill" style="background:'+st[2]+'">'+st[0]+'</span><span class="pill n">'+c.anuncios_ativos+' '+(c.anuncios_ativos === 1 ? 'anúncio' : 'anúncios')+'</span>'+nav+
+        '<button class="bt x" onclick="spyPreviaFechar()" aria-label="Fechar a prévia">✕</button></div>'+
+      '<div><div class="pg">'+_spyE(c.pagina || '—')+'</div><div class="meta">'+dias+' · desde '+_spyDataCurta(c.inicio)+(c.duracao_s ? ' · '+_spyTempo(c.duracao_s) : '')+'</div></div>'+
+      (tags ? '<div class="tags">'+tags+'</div>' : '')+
+      '<div><div class="rot">Copy do anúncio</div><div class="copy">'+_spyE(c.copy || '(sem texto)')+'</div>'+
+        (c.titulo ? '<div class="meta" style="margin-top:8px;">Título: '+_spyE(c.titulo)+'</div>' : '')+
+        (c.destino ? '<div class="meta" style="word-break:break-all;">Destino: '+_spyLinkFora(c.destino, _spyE(c.dominio || c.destino)+' ↗')+'</div>' : '')+'</div>'+
+      '<div class="pe"><button class="ir" onclick="spyPreviaAbrir()">Ver criativo completo →</button></div>'+
+    '</div>';
+  var v = cx.querySelector('video');
+  if(v){ try{ var pr = v.play(); if(pr && pr.catch) pr.catch(function(){ v.muted = true; v.play().catch(function(){}); }); }catch(e){} }
+  var x = cx.querySelector('.x'); if(x) try{ x.focus({ preventScroll:true }); }catch(e){}
+}
+function spyPreviaPassar(d){ var p = _spyPv; if(!p) return; var i = p.ids.indexOf(p.id) + d; if(i < 0 || i >= p.ids.length) return; p.id = p.ids[i]; _spyPvMostrar(); }
+function spyPreviaAbrir(){ var id = _spyPv && _spyPv.id; spyPreviaFechar(true); if(id) spyAbrirCri(id); }
+function spyPreviaFechar(semFoco){
+  var p = _spyPv; if(!p) return; _spyPv = null;
+  window.removeEventListener('keydown', _spyPvTecla, true);
+  document.documentElement.style.overflow = p.ov || '';
+  p.el.remove();
+  if(!semFoco) try{ if(p.foco && p.foco.focus && document.contains(p.foco)) p.foco.focus({ preventScroll:true }); }catch(e){}
+}
+function _spyPvTecla(e){
+  if(!_spyPv) return;
+  if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); spyPreviaFechar(); return; }
+  if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  var a = document.activeElement; if(a && (a.tagName === 'VIDEO' || a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) return;
+  e.preventDefault(); spyPreviaPassar(e.key === 'ArrowRight' ? 1 : -1);
 }
 
 // ══ Criativo ══
