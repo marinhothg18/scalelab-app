@@ -14244,7 +14244,7 @@ app.post('/api/backup/restore/:nome', authDiretoria, (req, res) => {
 // ══════════════════════════════════════════════
 // Doc: https://vturb.gitbook.io/analytics-api
 // Autenticacao por dois headers; quase tudo e POST, menos players/list e quota.
-const VTURB_URL = 'https://analytics.vturb.net';
+const VTURB_URL = process.env.TMX_VTURB_URL || 'https://analytics.vturb.net';   // TMX_VTURB_URL: VTurb falsa dos testes
 const KEY_VTURB = 'sl_vturb';
 
 function _vturbCfg(db) {
@@ -14606,6 +14606,29 @@ app.get('/api/vturb/origem', authUsuario, async (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 // curvas de retenção das origens escolhidas, somando as veiculações de cada nome
+// (a rota abaixo e a ferramenta vsl_por_anuncio do MCP)
+async function _vtOrigemCurvas(cfg, player, campo, per, nomes) {
+  const s = await _vtOrigemStats(cfg, player, campo, per);
+  const deNome = {}, valores = [];
+  s.linhas.filter(l => nomes.indexOf(l.nome) >= 0).forEach(l => l.valores.forEach(v => {
+    if (valores.length < 80) { valores.push(v); deNome[v] = l.nome; }
+  }));
+  if (!valores.length) return [];
+  const d = await _vturbApiData(cfg.token, '/times/user_engagement_by_traffic_origin', {
+    player_id: player, query_key: campo, values: valores,
+    start_date: per.ini, end_date: per.fim, timezone: 'America/Sao_Paulo'
+  }, per);
+  const grupos = (d && (d.data || d)) || [];
+  const soma = {};
+  (Array.isArray(grupos) ? grupos : []).forEach(gr => {
+    const nome = deNome[gr.group_key] || _vtNomeOrigem(gr.group_key);
+    const porT = soma[nome] || (soma[nome] = {});
+    // a VTurb manda totalUsers (camelCase); a doc fala em total_users
+    (gr.group_values || []).forEach(x => { const t = Number(x.timed) || 0; porT[t] = (porT[t] || 0) + (Number(x.totalUsers != null ? x.totalUsers : x.total_users) || 0); });
+  });
+  return Object.keys(soma).map(nome => ({ nome,
+    pontos: Object.keys(soma[nome]).map(Number).sort((a, b) => a - b).map(t => ({ timed: t, total_users: soma[nome][t] })) }));
+}
 app.get('/api/vturb/origem-curvas', authUsuario, async (req, res) => {
   try {
     const cfg = _vturbExige();
@@ -14616,26 +14639,7 @@ app.get('/api/vturb/origem-curvas', authUsuario, async (req, res) => {
     let nomes = [];
     try { nomes = JSON.parse(String(req.query.nomes || '[]')); } catch (e) {}
     nomes = (Array.isArray(nomes) ? nomes : []).map(String).slice(0, 10);
-    const s = await _vtOrigemStats(cfg, player, campo, per);
-    const deNome = {}, valores = [];
-    s.linhas.filter(l => nomes.indexOf(l.nome) >= 0).forEach(l => l.valores.forEach(v => {
-      if (valores.length < 80) { valores.push(v); deNome[v] = l.nome; }
-    }));
-    if (!valores.length) return res.json({ ok: true, curvas: [] });
-    const d = await _vturbApiData(cfg.token, '/times/user_engagement_by_traffic_origin', {
-      player_id: player, query_key: campo, values: valores,
-      start_date: per.ini, end_date: per.fim, timezone: 'America/Sao_Paulo'
-    }, per);
-    const grupos = (d && (d.data || d)) || [];
-    const soma = {};
-    (Array.isArray(grupos) ? grupos : []).forEach(gr => {
-      const nome = deNome[gr.group_key] || _vtNomeOrigem(gr.group_key);
-      const porT = soma[nome] || (soma[nome] = {});
-      // a VTurb manda totalUsers (camelCase); a doc fala em total_users
-      (gr.group_values || []).forEach(x => { const t = Number(x.timed) || 0; porT[t] = (porT[t] || 0) + (Number(x.totalUsers != null ? x.totalUsers : x.total_users) || 0); });
-    });
-    res.json({ ok: true, curvas: Object.keys(soma).map(nome => ({ nome,
-      pontos: Object.keys(soma[nome]).map(Number).sort((a, b) => a - b).map(t => ({ timed: t, total_users: soma[nome][t] })) })) });
+    res.json({ ok: true, curvas: await _vtOrigemCurvas(cfg, player, campo, per, nomes) });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -25759,6 +25763,14 @@ const MCP_FERRAMENTAS = [
       duracao: { type: 'number', description: 'Duração do vídeo em segundos. Só precisa se a VTurb não informar.' },
       periodo: { type: 'string', enum: ['hoje', 'ontem', '7d', '30d'] },
       de: { type: 'string' }, ate: { type: 'string' } } } },
+  { name: 'vsl_por_anuncio',
+    description: 'Uma VSL separada por anúncio, como a parte Origem do tráfego da Análise de VSL: anúncio por anúncio, views únicas, plays únicos, play rate, retenção aos 1, 3 e 5 minutos, quantos chegam no pitch, cliques, vendas, conversão do play e faturamento. Junta as veiculações do mesmo anúncio (a VTurb separa pelo id no fim da UTM). Pra comparar leads ou VSLs (LD1, LD2, LD3), chame uma vez por VSL. Sem período, responde o dia de hoje.',
+    inputSchema: { type: 'object', properties: {
+      player: { type: 'string', description: 'Id do player na VTurb ou parte do nome da VSL' },
+      separar_por: { type: 'string', enum: ['anuncio', 'campanha', 'conjunto', 'posicionamento', 'fonte'], description: 'Padrão: anuncio (utm_content)' },
+      limite: { type: 'number', description: 'Quantas linhas mostrar, das que mais deram play. Padrão 15, no máximo 30' },
+      periodo: { type: 'string', enum: ['hoje', 'ontem', '7d', '30d'] },
+      de: { type: 'string' }, ate: { type: 'string' } }, required: ['player'] } },
   { name: 'listar_estrutura',
     description: 'Mostra a árvore da Central de Arquivos (Nicho > Projeto > Pasta) com a quantidade de arquivos em cada pasta. Use primeiro para se orientar e saber os nomes antes de filtrar em listar_arquivos.',
     inputSchema: { type: 'object', properties: {} } },
@@ -26313,6 +26325,79 @@ async function _mcpExecutar(nome, a, tk) {
     [300, 600, 1200].filter(s => s <= dur).forEach(s => { t += 'aos ' + mmss(s) + ': ' + pc1(noSeg(s).y) + ' ainda assistindo\n'; });
     if (pitchSeg) t += 'o pitch está marcado em ' + mmss(pitchSeg) + '\n';
     t += '\nRetenção e play vêm da VTurb. Vendas e faturamento vêm da conversão do próprio player na VTurb e podem chegar horas depois da venda.';
+    return t;
+  }
+
+  // ── VSL por anúncio (16/12/2026, pedido do Thiago) ──
+  // Os números da parte Origem do tráfego da Análise de VSL (_vtOrigemStats, _vtOrigemCurvas e
+  // vsCurvaDe com os plays únicos de cada linha), pro Claude cruzar anúncio × lead sem abrir a tela.
+  if (nome === 'vsl_por_anuncio') {
+    const cfg = _vturbExige();
+    const lst = await _mcpVsls(cfg);
+    const alvo = String(a.player || '').trim();
+    if (!alvo) return 'Diga qual VSL em player: (o id ou parte do nome). Pra ver a lista, chame retencao_da_vsl sem player.';
+    let meta = lst.lista.find(p => String(p.id) === alvo);
+    if (!meta) {
+      const achadas = lst.lista.filter(p => _mcpSemAcento(p.nome).indexOf(_mcpSemAcento(alvo)) >= 0);
+      if (achadas.length > 1) return 'Mais de uma VSL tem "' + alvo + '" no nome. Qual delas?\n' + achadas.slice(0, 30).map(_mcpLinhaVsl).join('\n');
+      meta = achadas[0];
+      if (!meta && !/^[0-9a-f]{24}$/i.test(alvo)) return 'Não achei VSL com "' + alvo + '" no nome. Chame retencao_da_vsl sem player pra ver a lista.';
+    }
+    meta = meta || {};
+    const player = String(meta.id || alvo);
+    const SEPARAR = { anuncio: ['utm_content', 'anúncio', 'anúncios'], campanha: ['utm_campaign', 'campanha', 'campanhas'],
+      conjunto: ['utm_medium', 'conjunto', 'conjuntos'], posicionamento: ['utm_term', 'posicionamento', 'posicionamentos'], fonte: ['utm_source', 'fonte', 'fontes'] };
+    const [campo, rotUm, rotVarios] = SEPARAR[a.separar_por] || SEPARAR.anuncio;
+    const pr = _vturbPeriodo({ query: { de: per.de, ate: per.ate } });
+    const s = await _vtOrigemStats(cfg, player, campo, pr);
+    const nomeVsl = String(meta.nome || player);
+    let t = (/^vsl\b/i.test(nomeVsl) ? '' : 'VSL ') + nomeVsl + ' · ' + per.rotulo + ' · por ' + rotUm + ' (' + campo + ')\n';
+    if (!s.linhas.length) {
+      return t + '\nA VTurb não separou esta VSL por ' + campo + ' no período. Isso depende da UTM chegar na página da VSL ' +
+        '(o link do anúncio leva a UTM e a página repassa pro player).';
+    }
+    const lim = Math.min(30, Math.max(1, Math.round(Number(a.limite)) || 15));
+    const ordem = s.linhas.slice().sort((x, y) => (y.playsUnicos - x.playsUnicos) || (y.visUnicas - x.visUnicas));
+    const top = ordem.slice(0, lim);
+    const curvas = {};
+    let erroCurva = '';
+    const comPlay = top.filter(l => l.playsUnicos > 0);
+    if (comPlay.length) {
+      try {
+        const pu = {}; comPlay.forEach(l => { pu[l.nome] = l.playsUnicos; });
+        (await _vtOrigemCurvas(cfg, player, campo, pr, comPlay.map(l => l.nome)))
+          .forEach(c => { curvas[c.nome] = _vslCurvaDe(c.pontos, pu[c.nome] || 0); });
+      } catch (e) { erroCurva = e.message; }
+    }
+    const dur = Number(s.duracao) || Number(meta.duracao) || 0, pitch = Number(s.pitch) || Number(meta.pitch) || 0;
+    const marcos = [60, 180, 300].filter(x => !dur || x < dur);
+    const noSeg = (c, seg) => c.filter(x => x.t <= seg).pop();
+    const pct0 = x => Math.round(Number(x) || 0) + '%';
+    const soma = k => s.linhas.reduce((acc, l) => acc + (Number(l[k]) || 0), 0);
+
+    t += _mcpNum(s.linhas.length) + ' ' + (s.linhas.length === 1 ? rotUm : rotVarios) + ' com visita' +
+      (s.linhas.length > top.length ? '; mostrando os ' + top.length + ' com mais plays' : '') + '.\n';
+    top.forEach(l => {
+      const c = curvas[l.nome];
+      t += '\n' + l.nome + (l.veiculacoes > 1 ? ' (' + l.veiculacoes + ' veiculações)' : '') + '\n';
+      t += '  ' + _mcpNum(l.playsUnicos) + ' plays únicos de ' + _mcpNum(l.visUnicas) + ' views únicas · play rate ' + _mcpPct(l.playRate) + '\n';
+      if (l.playsUnicos > 0) {
+        const ret = (c && c.length) ? marcos.map(m => { const p = noSeg(c, m); return (m / 60) + ' min ' + pct0(p ? p.y : 0); }) : [];
+        t += '  retenção: ' + (ret.length ? ret.join(' · ') : (erroCurva ? 'a VTurb não mandou a curva agora' : 'sem curva')) +
+          ' · chegam no pitch ' + _mcpPct(l.retPitch) + ' (' + _mcpNum(l.audPitch) + (l.audPitch === 1 ? ' pessoa' : ' pessoas') + ')' +
+          (l.playsUnicos < 10 ? ' · poucos plays: a % muda muito com uma pessoa' : '') + '\n';
+        t += '  ' + _mcpNum(l.cliques) + (l.cliques === 1 ? ' clique' : ' cliques') + ' · ' + _mcpNum(l.vendas) + (l.vendas === 1 ? ' venda' : ' vendas') +
+          ' · conversão do play ' + _mcpPct(l.vendas / l.playsUnicos, 2) + (l.receita ? ' · ' + _mcpBrl(l.receita) : '') + '\n';
+      }
+    });
+    t += '\nSOMA DE TODOS OS ' + rotVarios.toUpperCase() + ': ' + _mcpNum(soma('visUnicas')) + ' views únicas · ' + _mcpNum(soma('playsUnicos')) + ' plays únicos · ' +
+      _mcpNum(soma('audPitch')) + ' no pitch · ' + _mcpNum(soma('cliques')) + (soma('cliques') === 1 ? ' clique · ' : ' cliques · ') +
+      _mcpNum(soma('vendas')) + (soma('vendas') === 1 ? ' venda' : ' vendas') +
+      (soma('receita') ? ' · ' + _mcpBrl(soma('receita')) : '') + '\n';
+    if (pitch) t += 'Pitch marcado em ' + Math.floor(pitch / 60) + 'min' + String(Math.round(pitch % 60)).padStart(2, '0') + '.\n';
+    t += '\nVem da VTurb, separado pela UTM que chegou no player. Visita sem UTM não entra, então a soma pode ficar abaixo do total da VSL (retencao_da_vsl). ' +
+      'Vendas são as conversões do player e podem chegar horas depois.';
+    if (erroCurva) t += '\nA curva por ' + rotUm + ' falhou: ' + erroCurva;
     return t;
   }
 

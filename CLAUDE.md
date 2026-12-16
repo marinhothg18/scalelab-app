@@ -336,6 +336,11 @@ Estilo escuro com foto em cada opção, pela referência que o Thiago mandou. O 
 - O modelo "Começar pelo escuro com fotos" (`modeloFotos`) nasce sem foto e sem comentário de propósito: comentário é só de cliente de verdade, e sem nenhum preenchido o bloco não sai no ar.
 - `enviarFoto` reduz sozinha (640 px na opção, 240 no topo, 120 no comentário) e sobe pela mesma `/api/quiz/imagem`. Cor de bloco novo: mexer no `CORES_BLOCO` do motor e no do `ScaleLab.html`. `test/quiz-fotos.test.js`.
 
+### VSL no MCP (16/12/2026)
+
+- `retencao_da_vsl` e a tela Análise de VSL usam a mesma conta da curva (`vsCurvaDe` no app, `_vslCurvaDe` no servidor, que a Auditoria IA também usa). A VTurb manda quantos saíram em cada ponto; com pouca gente isso quase não sobe e passava por "quem ainda assiste". As duas recebem o total de plays: primeiro ponto abaixo da metade dos plays = histograma. Trocar o período na tela descarta o que chega do período anterior (`vsGer`). `test/vsl-curva.test.js`.
+- `vsl_por_anuncio`: a VSL separada por anúncio (ou campanha, conjunto, posicionamento, fonte), com os números da parte Origem do tráfego da tela (`_vtOrigemStats`, `_vtOrigemCurvas`): plays, play rate, retenção aos 1, 3 e 5 min, pitch, cliques, vendas e conversão do play. Uma VSL por chamada. `TMX_VTURB_URL` troca a VTurb nos testes. `test/mcp-vsl-anuncio.test.js`.
+
 ### Teste rápido no quiz (16/12/2026)
 
 Pela página de referência que o Thiago mandou (teste rápido antes da aula). Tudo é campo novo e opcional no `public/quiz-motor.js`: quiz antigo não muda.

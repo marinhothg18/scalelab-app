@@ -134,7 +134,7 @@ test('a chave do projeto só lista as ferramentas de tráfego, sem escolher proj
   assert.deepStrictEqual(fs_.map(f => f.name).sort(), ['analise_da_campanha', 'campanhas_da_meta', 'como_esta_hoje', 'criativos_que_vendem', 'vendas_recentes']);
   fs_.forEach(f => { assert.ok(!(f.inputSchema.properties || {}).projeto, f.name + ' não pode pedir projeto'); assert.match(f.description, /Só do projeto CONCURSO\./); });
   // o resto não roda nem chamando direto
-  for (const n of ['listar_projetos', 'listar_arquivos', 'buscar_copy_por_ad', 'onde_perco_gente', 'retencao_da_vsl', 'pausar_ou_ativar', 'mudar_orcamento', 'estrutura_da_campanha', 'spy_listar_bibliotecas']) {
+  for (const n of ['listar_projetos', 'listar_arquivos', 'buscar_copy_por_ad', 'onde_perco_gente', 'retencao_da_vsl', 'vsl_por_anuncio', 'pausar_ou_ativar', 'mudar_orcamento', 'estrutura_da_campanha', 'spy_listar_bibliotecas']) {
     const r = await ferramenta(chaveConcurso, n, { nivel: 'campanha', id: C.cbo, ativo: false, numero: '216' });
     assert.match(r.erro || '', /Ferramenta desconhecida/, n);
   }
