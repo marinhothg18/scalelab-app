@@ -9943,9 +9943,9 @@ async function _audVslPeriodo(cfg, v, de, ate) {
     _vturbApiData(cfg.token, '/times/user_engagement', base, pr),
     _vturbApiData(cfg.token, '/sessions/stats', Object.assign({ pitch_time: pitchSeg }, base), pr)
   ]);
-  const curva = _vslCurvaDe(Array.isArray(bruto) ? bruto : ((bruto && (bruto.grouped_timed || bruto.timed || bruto.data || bruto.results)) || []));
-  const noSeg = s => curva.filter(x => x.t <= s).pop() || { t: 0, y: 0, n: 0 };
   const play = Number(st.total_started_device_uniq || st.total_started) || 0;
+  const curva = _vslCurvaDe(Array.isArray(bruto) ? bruto : ((bruto && (bruto.grouped_timed || bruto.timed || bruto.data || bruto.results)) || []), play);
+  const noSeg = s => curva.filter(x => x.t <= s).pop() || { t: 0, y: 0, n: 0 };
   const pessoas = s => (s <= dur && curva.length ? play * noSeg(s).y / 100 : null);
   const gg = _vslGargalo(curva);
   return { views: Number(st.total_viewed_device_uniq || st.total_viewed) || 0, play, m1: pessoas(60), m5: pessoas(300), m10: pessoas(600), m20: pessoas(1200),
@@ -25529,21 +25529,30 @@ const _mcpPct = (x, c) => ((Number(x) || 0) * 100).toFixed(c == null ? 1 : c).re
 const KEY_VSL_LEAD = 'sl_vsl_lead';          // id do player -> segundo em que o lead acaba
 const VSL_METAS_PADRAO = { ret1min: 55, playRate: 65, pctPitch: 12, ticket: 900 };
 
-function _vslCurvaDe(bruto) {
+// total = quantas pessoas deram play no mesmo período (sessions/stats).
+function _vslCurvaDe(bruto, total) {
   const pts = (bruto || []).map(x => ({ t: Number(x.timed) || 0, n: Number(x.total_users) || 0 })).sort((a, b) => a.t - b.t);
   if (!pts.length) return [];
   // Curva de sobrevivência NUNCA sobe. Se subir, o que veio é histograma de
   // abandono e precisa ser somado de trás pra frente.
   let ehSobrevivencia = true;
   for (let i = 1; i < pts.length; i++) if (pts[i].n > pts[i - 1].n * 1.02 + 1) { ehSobrevivencia = false; break; }
+  const soma = pts.reduce((a, p) => a + p.n, 0);
+  if (total > 0 && pts.length > 1 && Math.abs(soma - total) <= Math.max(1, total * 0.1) && pts[0].n < total * 0.9) ehSobrevivencia = false;
+  // Com pouca gente o histograma quase não sobe (1, 1, 2, 1…) e passava por curva de quem ainda
+  // assiste: a VSL da Eloísa ficava em 17% do 1º minuto ao fim, com 1 pessoa no pitch (16/12/2026).
+  // No segundo zero ainda assiste quase todo mundo que deu play; o histograma começa só com quem
+  // saiu logo de cara. Mesma regra no vsCurvaDe do ScaleLab.html.
+  if (total > 0 && pts.length > 1 && pts[0].n < total * 0.5) ehSobrevivencia = false;
   if (ehSobrevivencia) {
     const topo = pts[0].n || 1;
     return pts.map(p => ({ t: p.t, y: Math.min(100, p.n / topo * 100), n: p.n }));
   }
   let acum = 0; const saida = [];
   for (let j = pts.length - 1; j >= 0; j--) { acum += pts[j].n; saida.unshift({ t: pts[j].t, n: acum }); }
-  const total = saida[0].n || 1;
-  return saida.map(p => ({ t: p.t, y: p.n / total * 100, n: p.n }));
+  if (saida[0].t > 0) saida.unshift({ t: 0, n: saida[0].n });
+  const tot = saida[0].n || 1;
+  return saida.map(p => ({ t: p.t, y: p.n / tot * 100, n: p.n }));
 }
 
 // Toda VSL perde gente: gargalo é onde ela perde MUITO mais que o normal dela,
@@ -26241,8 +26250,10 @@ async function _mcpExecutar(nome, a, tk) {
           video_duration: dur, pitch_time: pitchSeg }, pr).catch(e => ({ _erro: e.message }))
     ]);
     // A lista vem em 'grouped_timed' — é o mesmo campo que a tela de VSL usa.
+    const st0 = (stats && !stats._erro) ? stats : null;
     const curva = _vslCurvaDe(Array.isArray(bruto) ? bruto
-      : ((bruto && (bruto.grouped_timed || bruto.timed || bruto.data || bruto.results)) || []));
+      : ((bruto && (bruto.grouped_timed || bruto.timed || bruto.data || bruto.results)) || []),
+      st0 ? Number(st0.total_started_device_uniq || st0.total_started) || 0 : 0);
     if (!curva.length) return 'Sem dados de retenção pra essa VSL ' + per.rotulo + '.';
 
     const db = readDB();

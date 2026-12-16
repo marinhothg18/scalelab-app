@@ -32079,6 +32079,10 @@ var VS_ROT={ ret1min:'Retenção 1 Min', playRate:'Play rate', pctPitch:'Chega n
 var VS_UN={ ret1min:'%', playRate:'%', pctPitch:'%', ticket:'R$' };
 
 var vsAbaAtual='painel', vsDados=null, vsSel=[], vsCurvas={}, vsCarregando=false;
+// Muda a cada troca de período. Curva, criativos e dispositivos que chegam de uma busca do
+// período anterior são descartados: antes entravam no cache do novo e a tela misturava o play
+// de hoje com a curva de 7 dias (287 pessoas no pitch de 203 que deram play, 16/12/2026).
+var vsGer=0, vsCortaPainel=null;
 
 function vsMetas(){ var m=g('sl_vsl_metas',null); return m&&typeof m==='object'?Object.assign({},VS_PADRAO,m):Object.assign({},VS_PADRAO); }
 function vsAtivas(){ var a=g('sl_vsl_ativas',null); return Array.isArray(a)?a:null; }   // null = todas
@@ -32131,9 +32135,11 @@ function vsTrocarPeriodo(v){
 }
 
 function vsCarregar(forcar){
-  if(vsCarregando) return;
+  if(vsCarregando && !forcar) return;
+  if(vsCarregando && vsCortaPainel){ try{ vsCortaPainel.abort(); }catch(e){} }   // a busca do período anterior não vale mais
   vsCarregando=true;
-  if(forcar){ vsCurvas={}; vsConv={}; vsCri={}; vsDisp={}; }
+  if(forcar){ vsGer++; vsCurvas={}; vsConv={}; vsCri={}; vsDisp={}; vsBuscandoCurvas=false; }
+  var ger=vsGer;
   var el=document.getElementById('vs-conteudo');
   if(el && (forcar||!vsDados)) el.innerHTML=
     '<div style="text-align:center;padding:40px;color:var(--text2)">'+
@@ -32142,13 +32148,14 @@ function vsCarregar(forcar){
     'depois fica guardado por 2 minutos.</div></div>';
   var p=vsPeriodo();
   // sem teto de tempo a tela ficaria "carregando" pra sempre se a VTurb travasse
-  var corta=new AbortController();
+  var corta=new AbortController(); vsCortaPainel=corta;
   var relogio=setTimeout(function(){ corta.abort(); }, 75000);
   var lig=vsAtivas();
   var qs = (lig && lig.length) ? ('&players='+encodeURIComponent(lig.join(','))) : '';
   fetch('/api/vturb/painel?de='+p.de+'&ate='+p.ate+qs,{signal:corta.signal})
     .then(function(r){ clearTimeout(relogio); return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
     .then(function(x){
+      if(ger!==vsGer) return;
       vsCarregando=false;
       if(!x.ok) throw new Error(x.d.error||'erro');
       vsDados=x.d;
@@ -32170,6 +32177,7 @@ function vsCarregar(forcar){
     })
     .catch(function(e){
       clearTimeout(relogio);
+      if(ger!==vsGer) return;
       vsCarregando=false; vsReabrirVsls=false;
       var demorou = (e && e.name==='AbortError');
       if(el) el.innerHTML='<div class="vs-dc" style="border-left-color:var(--red)">'+
@@ -32354,19 +32362,21 @@ function vsCurvasDoPainel(){
   var lista=vsRodando().filter(function(v){ return !vsCurvas[v.id]; });
   if(!lista.length) return;
   vsBuscandoCurvas=true;
-  var p=vsPeriodo(), i=0;
+  var p=vsPeriodo(), i=0, ger=vsGer;
   function lote(){
+    if(ger!==vsGer) return;      // o período mudou: quem segue é a busca nova
     var bloco=lista.slice(i,i+4); i+=4;
     if(!bloco.length){ vsBuscandoCurvas=false; vsTabelaPainel(); vsPintar(); return; }
     Promise.all(bloco.map(function(v){
       return fetch('/api/vturb/retencao?player='+encodeURIComponent(v.id)+'&de='+p.de+'&ate='+p.ate)
         .then(function(r){ return r.ok?r.json():null; })
         .then(function(d){
+          if(ger!==vsGer) return;
           var g=(d&&d.engajamento&&d.engajamento.grouped_timed)||[];
-          vsCurvas[v.id]=vsCurvaDe(g);
+          vsCurvas[v.id]=vsCurvaDe(g, vsPlaysDe(d));
         })
-        .catch(function(){ vsCurvas[v.id]=[]; });   // marca como tentado, não repete
-    })).then(function(){ vsTabelaPainel(); lote(); });
+        .catch(function(){ if(ger===vsGer) vsCurvas[v.id]=[]; });   // marca como tentado, não repete
+    })).then(function(){ if(ger!==vsGer) return; vsTabelaPainel(); lote(); });
   }
   lote();
 }
@@ -32521,6 +32531,8 @@ function vsDegraus(c){
   for(var i = 1; i < c.length; i++){ o.push({ t:c[i-1].t, y:c[i].y, n:c[i].n }); o.push(c[i]); }
   return o;
 }
+// Quantas pessoas deram play, da mesma resposta da curva: é o que separa histograma de curva.
+function vsPlaysDe(d){ var st=(d&&d.sessoes)||{}; return Number(st.total_started_device_uniq||st.total_started)||0; }
 function vsCurvaDe(bruto, total){
   var pts=(bruto||[]).map(function(x){ return { t:Number(x.timed)||0, n:Number(x.total_users)||0 }; })
     .sort(function(a,b){ return a.t-b.t; });
@@ -32535,6 +32547,11 @@ function vsCurvaDe(bruto, total){
   }
   var soma = pts.reduce(function(a, p){ return a + p.n; }, 0);
   if(total > 0 && pts.length > 1 && Math.abs(soma - total) <= Math.max(1, total*0.1) && pts[0].n < total*0.9) ehSobrevivencia = false;
+  // Com pouca gente o histograma quase não sobe (1, 1, 2, 1…) e passava por curva de quem ainda
+  // assiste: a VSL da Eloísa ficava em 17% do 1º minuto ao fim, com 1 pessoa no pitch (16/12/2026).
+  // No segundo zero ainda assiste quase todo mundo que deu play; o histograma começa só com quem
+  // saiu logo de cara. Mesma regra no _vslCurvaDe do server.js.
+  if(total > 0 && pts.length > 1 && pts[0].n < total*0.5) ehSobrevivencia = false;
   if(ehSobrevivencia){
     var topo=pts[0].n||1;
     return pts.map(function(p){ return { t:p.t, y:Math.min(100,p.n/topo*100), n:p.n }; });
@@ -32556,16 +32573,17 @@ function vsDesenhar(){
   if(falta.length){
     var el=document.getElementById('vs-graf');
     if(el) el.innerHTML='<div style="text-align:center;padding:30px;color:var(--text2)">⏳ Buscando a curva...</div>';
-    var p=vsPeriodo();
+    var p=vsPeriodo(), ger=vsGer;
     Promise.all(falta.map(function(v){
       return fetch('/api/vturb/retencao?player='+encodeURIComponent(v.id)+'&de='+p.de+'&ate='+p.ate)
         .then(function(r){ return r.ok?r.json():null; })
         .then(function(d){
+          if(ger!==vsGer) return;
           var g=(d&&d.engajamento&&d.engajamento.grouped_timed)||[];
-          vsCurvas[v.id]=vsCurvaDe(g);
+          vsCurvas[v.id]=vsCurvaDe(g, vsPlaysDe(d));
           vsConv[v.id]=(d&&d.conversoesNoVideo&&d.conversoesNoVideo.grouped_timed)||[];
-        }).catch(function(){ vsCurvas[v.id]=[]; });
-    })).then(vsDesenharAgora);
+        }).catch(function(){ if(ger===vsGer) vsCurvas[v.id]=[]; });
+    })).then(function(){ if(ger===vsGer) vsDesenharAgora(); });
     return;
   }
   vsDesenharAgora();
@@ -32733,7 +32751,7 @@ function vsCriativos(v){
   if(!gr) return;
   if(vsCri[v.id]){ vsPintarCriativos(v); return; }
   gr.innerHTML='<div style="text-align:center;padding:24px;color:var(--text2)">⏳ Cruzando com os anúncios...</div>';
-  var p=vsPeriodo();
+  var p=vsPeriodo(), ger=vsGer;
   Promise.all([
     // as linhas já somadas por nome: a VTurb manda o anúncio com o id da veiculação
     // no fim (AD03|5256...) e assim nunca casava com o nome que vem da Utmify
@@ -32742,6 +32760,7 @@ function vsCriativos(v){
     _fonteGasto().then(function(f){ return fetch('/api/metricas/'+f+'/anuncios?de='+p.de+'&ate='+p.ate); })
       .then(function(r){ return r.ok?r.json():null; }).catch(function(){ return null; })
   ]).then(function(res){
+    if(ger!==vsGer) return;
     var origens=(res[0]&&res[0].linhas)||[];
     var anuncios=(res[1]&&res[1].anuncios)||[];
     var porNome={};
@@ -33152,11 +33171,11 @@ function vsDispositivos(v){
   var el=document.getElementById('vs-dispo'); if(!el) return;
   if(vsDisp[v.id]){ vsPintarDispositivos(v); return; }
   el.innerHTML='<div style="color:var(--text2);font-size:12.5px">⏳ Separando por dispositivo...</div>';
-  var p=vsPeriodo();
+  var p=vsPeriodo(), ger=vsGer;
   fetch('/api/vturb/por-campo?player='+encodeURIComponent(v.id)+'&campo=device_type&de='+p.de+'&ate='+p.ate)
     .then(function(r){ return r.ok?r.json():null; })
-    .then(function(d){ vsDisp[v.id]=(d&&d.grupos)||[]; vsPintarDispositivos(v); })
-    .catch(function(){ vsDisp[v.id]=[]; vsPintarDispositivos(v); });
+    .then(function(d){ if(ger!==vsGer) return; vsDisp[v.id]=(d&&d.grupos)||[]; vsPintarDispositivos(v); })
+    .catch(function(){ if(ger!==vsGer) return; vsDisp[v.id]=[]; vsPintarDispositivos(v); });
 }
 function vsPintarDispositivos(v){
   var el=document.getElementById('vs-dispo'); if(!el) return;
