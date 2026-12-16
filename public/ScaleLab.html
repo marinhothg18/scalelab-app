@@ -4404,7 +4404,15 @@ body.light-mode #spy-previa{--sp-roxo:#7C3AED;--sp-verde:#16A34A}
 #spy-previa .tag{display:inline-block;padding:3px 8px;border-radius:6px;font-size:11.5px;font-weight:600}
 #spy-previa .t-ang{background:rgba(139,92,246,.16);color:var(--sp-roxo)}#spy-previa .t-fmt{background:rgba(14,165,233,.16);color:#0EA5E9}#spy-previa .t-x{background:rgba(239,68,68,.14);color:#F87171}
 #spy-previa .rot{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--sp-mut);margin-bottom:6px}
-#spy-previa .copy{white-space:pre-wrap;line-height:20px;max-height:240px;overflow-y:auto;padding:12px 14px;border:1px solid var(--sp-line);border-radius:10px;background:var(--sp-soft)}
+#spy-previa .copy{white-space:pre-wrap;line-height:20px;max-height:200px;overflow-y:auto;padding:12px 14px;border:1px solid var(--sp-line);border-radius:10px;background:var(--sp-soft)}
+#spy-previa .rl{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;min-height:26px}
+#spy-previa .rl .rot{margin-bottom:0}
+#spy-previa .cp{height:26px;padding:0 10px;border-radius:7px;border:1px solid var(--sp-line);background:var(--sp-soft);color:var(--sp-ink);font:700 11.5px Inter,sans-serif;cursor:pointer;flex:none}
+#spy-previa .cp:hover{border-color:#22D94A;color:var(--sp-verde)}
+#spy-previa .copy .pt{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:800;color:var(--sp-mut);margin-top:10px}
+#spy-previa .copy .pt:first-child{margin-top:0}
+#spy-previa .copy .pt.gancho{color:#8B5CF6}#spy-previa .copy .pt.corpo{color:#0EA5E9}#spy-previa .copy .pt.cta{color:var(--sp-verde)}
+#spy-previa .copy .mut{color:var(--sp-mut)}
 #spy-previa .pe{margin-top:auto;display:flex;gap:8px;flex-wrap:wrap}
 #spy-previa .ir{height:40px;padding:0 16px;border-radius:9px;border:0;background:linear-gradient(135deg,#22D94A,#7CFF5A);color:#04210E;font:800 13.5px Inter,sans-serif;cursor:pointer;flex:1 1 auto}
 #spy-previa .ir:hover{filter:brightness(1.05)}
@@ -10521,14 +10529,57 @@ function _spyPvMostrar(){
         '<button class="bt x" onclick="spyPreviaFechar()" aria-label="Fechar a prévia">✕</button></div>'+
       '<div><div class="pg">'+_spyE(c.pagina || '—')+'</div><div class="meta">'+dias+' · desde '+_spyDataCurta(c.inicio)+(c.duracao_s ? ' · '+_spyTempo(c.duracao_s) : '')+'</div></div>'+
       (tags ? '<div class="tags">'+tags+'</div>' : '')+
-      '<div><div class="rot">Copy do anúncio</div><div class="copy">'+_spyE(c.copy || '(sem texto)')+'</div>'+
+      (c.tipo === 'video' ? '<div><div class="rl"><span class="rot">Fala do vídeo</span><button class="cp" id="spy-pv-cpfala" onclick="spyPreviaCopiar(\'fala\')" hidden>Copiar</button></div>'+
+        '<div class="copy" id="spy-pv-fala"><span class="mut">Carregando a fala…</span></div></div>' : '')+
+      '<div><div class="rl"><span class="rot">Copy do anúncio</span>'+(c.copy || c.titulo ? '<button class="cp" onclick="spyPreviaCopiar(\'copy\')">Copiar</button>' : '')+'</div><div class="copy">'+_spyE(c.copy || '(sem texto)')+'</div>'+
         (c.titulo ? '<div class="meta" style="margin-top:8px;">Título: '+_spyE(c.titulo)+'</div>' : '')+
         (c.destino ? '<div class="meta" style="word-break:break-all;">Destino: '+_spyLinkFora(c.destino, _spyE(c.dominio || c.destino)+' ↗')+'</div>' : '')+'</div>'+
       '<div class="pe"><button class="ir" onclick="spyPreviaAbrir()">Ver criativo completo →</button></div>'+
     '</div>';
+  p.fala = '';
+  if(c.tipo === 'video') _spyPvFala(c);
   var v = cx.querySelector('video');
   if(v){ try{ var pr = v.play(); if(pr && pr.catch) pr.catch(function(){ v.muted = true; v.play().catch(function(){}); }); }catch(e){} }
   var x = cx.querySelector('.x'); if(x) try{ x.focus({ preventScroll:true }); }catch(e){}
+}
+// a fala inteira vem do criativo completo (o cartão só traz a primeira frase); guarda a que já está transcrita
+var _spyPvCri = {};
+function _spyPvFala(c){
+  var id = c.id;
+  var mostrar = function(cri, erro){
+    if(!_spyPv || _spyPv.id !== id) return;
+    var el = document.getElementById('spy-pv-fala'), bt = document.getElementById('spy-pv-cpfala'); if(!el) return;
+    var t = cri ? _spyTextoCopy({ transcricao:cri.transcricao, partes:cri.partes }).texto : '';
+    if(t){
+      var blocos = t.split('\n\n').map(function(b){ var l = b.split('\n'); return { rot:l[0], txt:l.slice(1).join('\n') }; });
+      var so = blocos.length === 1 && blocos[0].rot === 'FALA DO VÍDEO';
+      _spyPv.fala = so ? blocos[0].txt : t;
+      el.innerHTML = blocos.map(function(b){ return (so ? '' : '<div class="pt '+b.rot.toLowerCase()+'">'+_spyE(b.rot)+'</div>')+'<div>'+_spyE(b.txt)+'</div>'; }).join('');
+      if(bt) bt.hidden = false;
+      return;
+    }
+    var x = cri || c;
+    var msg = erro ? 'Não consegui carregar a fala: '+erro
+      : x.midia_status !== 'ok' ? 'A fala aparece depois que o vídeo for guardado.'
+      : x.transcricao_status === 'aguardando' ? 'Aguardando transcrição: '+(x.transcricao_erro || 'chave ou cota da AssemblyAI')+'.'
+      : x.transcricao_status === 'erro' ? 'A transcrição falhou: '+(x.transcricao_erro || 'erro')+'.'
+      : 'Transcrevendo… a fala aparece aqui quando terminar.';
+    el.innerHTML = '<span class="mut">'+_spyE(msg)+'</span>';
+  };
+  if(_spyPvCri[id]) return mostrar(_spyPvCri[id]);
+  if(c.midia_status !== 'ok') return mostrar(null);
+  _spyJson('/api/spy/criativos/'+encodeURIComponent(id)).then(function(d){
+    var cri = d.criativo || null;
+    if(cri && cri.transcricao) _spyPvCri[id] = cri;
+    mostrar(cri);
+  }).catch(function(e){ mostrar(null, e.message); });
+}
+function spyPreviaCopiar(qual){
+  var p = _spyPv; if(!p) return;
+  var c = _spyCards[p.id]; if(!c) return;
+  if(qual === 'fala'){ if(p.fala) _spyCopiar(p.fala, 'Fala do vídeo copiada'); return; }
+  var t = [String(c.copy || '').trim(), c.titulo ? 'Título: '+String(c.titulo).trim() : ''].filter(Boolean).join('\n');
+  if(t) _spyCopiar(t, 'Copy do anúncio copiada');
 }
 function spyPreviaPassar(d){ var p = _spyPv; if(!p) return; var i = p.ids.indexOf(p.id) + d; if(i < 0 || i >= p.ids.length) return; p.id = p.ids[i]; _spyPvMostrar(); }
 function spyPreviaAbrir(){ var id = _spyPv && _spyPv.id; spyPreviaFechar(true); if(id) spyAbrirCri(id); }
