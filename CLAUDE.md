@@ -336,6 +336,17 @@ Estilo escuro com foto em cada opção, pela referência que o Thiago mandou. O 
 - O modelo "Começar pelo escuro com fotos" (`modeloFotos`) nasce sem foto e sem comentário de propósito: comentário é só de cliente de verdade, e sem nenhum preenchido o bloco não sai no ar.
 - `enviarFoto` reduz sozinha (640 px na opção, 240 no topo, 120 no comentário) e sobe pela mesma `/api/quiz/imagem`. Cor de bloco novo: mexer no `CORES_BLOCO` do motor e no do `ScaleLab.html`. `test/quiz-fotos.test.js`.
 
+### Teste rápido no quiz (16/12/2026)
+
+Pela página de referência que o Thiago mandou (teste rápido antes da aula). Tudo é campo novo e opcional no `public/quiz-motor.js`: quiz antigo não muda.
+
+- Pergunta de várias com `revelar`: a pessoa marca, toca em "Revelar a resposta" e cada opção mostra o selo (`seloCerta`/`seloErrada`) e a frase (`txtAcertou`, `txtPassou`, `txtErrou`; vazio some), mais o `resumo` com `{acertos}` e `{certas}`. Depois de revelar a resposta trava e o botão vira Continuar; a resposta vai uma vez só, na revelação. `ops[].certa` marca as certas e `contador` mostra "N escolhidos".
+- Bloco com `quando:'antes'` ou `'depois'` aparece só antes ou só depois de revelar (só em tela que tem pergunta com revelar).
+- `layout:'cartoes'`: emoji grande em cima e texto embaixo, `colunas` 2 ou 3.
+- Blocos `aviso` (quadro com ícone, `alerta` ou `info`) e `lista` (checks, até 10 itens; sem item não sai no ar). `**negrito**` vale em qualquer texto.
+- Tema: `destaqueEstilo:'cor'` (o *destaque* vira letra colorida) e `avisoTodas` (rodapé em todas as telas).
+- Modelo "Começar pelo teste rápido" (`modeloTeste`), com textos de exemplo e sem data falsa de prazo. `test/quiz-revelar.test.js`.
+
 ### Regras de tráfego (10/11/2026)
 
 `regras-trafego.js` (servidor) + Análise de tráfego › aba ⚡ Regras, Projetos › Regras (só as do projeto; as regras antigas da Utmify ficam recolhidas embaixo) e o botão ⚡ na tabela Por Campanha. Só Dono e Gestor de Tráfego (`authMeta`). "Nestes itens, se estas condições baterem, faça isto, neste horário": pausar, ativar, mudar orçamento (% com teto/piso, só BRL e diário) ou só avisar.

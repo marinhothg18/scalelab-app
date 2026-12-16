@@ -3051,6 +3051,10 @@ a.fn-btn{text-decoration:none;display:inline-block}
 .qp-op-regras label{display:flex;align-items:center;gap:5px}
 .qp-op-regras .qp-selecao{width:auto;max-width:170px;padding:3px 6px;font-size:12px;background:var(--qp-folha)}
 .qp-op-regras input[type=number]{width:48px;padding:3px 5px;font-size:12px;background:var(--qp-folha)}
+.qp-op-certa{font-weight:600;cursor:pointer}
+.qp-op-certa input{accent-color:var(--qp-bom);margin:0}
+.qp-op-certa:has(input:checked){color:var(--qp-bom)}
+.qp-quando{border-top:1px dashed var(--qp-linha);margin-top:12px;padding-top:10px}
 .qp-x{width:28px;height:28px;border:none;background:none;border-radius:7px;color:var(--qp-fraco);cursor:pointer;font-size:16px;line-height:1;font-family:inherit}
 .qp-x:hover{background:var(--qp-critico-suave);color:var(--qp-critico)}
 .qp-medido{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-top:16px;padding-top:14px;border-top:1px solid var(--qp-linha);font-size:12.5px;color:var(--qp-apoio)}
@@ -50289,7 +50293,7 @@ var ui = { tela:'lista', aba:'montar', modo:'telas', sel:null, aberto:null, menu
 var TIPO_BLOCO = {
   titulo:'Título', texto:'Texto', selo:'Selo', imagem:'Imagem', opcoes:'Pergunta com opções', numero:'Pergunta de número',
   campo:'Campo de nome', botao:'Botão', prova:'Prova social', comentarios:'Comentários', cronometro:'Cronômetro', grafico:'Gráfico de evolução',
-  medidores:'Medidores antes e depois', espaco:'Espaço', carregando:'Carregando'
+  medidores:'Medidores antes e depois', espaco:'Espaço', carregando:'Carregando', aviso:'Quadro de aviso', lista:'Lista com checks'
 };
 var MARCADORES = { nenhum:'Nenhum', letra:'Letra', emoji:'Emoji', bolinha:'Bolinha', caixinha:'Caixinha' };
 
@@ -50450,6 +50454,35 @@ function modeloFotos(nome, projeto){
   return q;
 }
 
+// Teste rápido antes da aula (16/12/2026, referência que o Thiago mandou): a pessoa marca o que acha,
+// revela a resposta e segue pro compromisso. Os textos são exemplo: trocar pelos do projeto antes de ir ao ar.
+function modeloTeste(nome, projeto){
+  var q = quizBase(nome, projeto);
+  Object.assign(q.tema, { cor:'#D7263D', destaque:'#D7263D', destaqueEstilo:'cor', fundo:'#FFFFFF', fonteTitulo:'Inter', fonteTexto:'Inter',
+    progressoEstilo:'partes', voltar:false, avisoTodas:true, avatar:'' });
+  var ops = [['Pular o café da manhã', '🍳'], ['Dormir menos de 6 horas', '😴'], ['Beber pouca água', '💧'], ['Comer rápido demais', '⏱️'], ['Passar o dia sentada', '🪑'], ['Beliscar à noite', '🌙']]
+    .map(function(x){ var o = O(x[0], x[1]); o.certa = true; return o; });
+  q.telas = [
+    { id:nid('t'), nome:'Teste rápido', blocos:[ B('selo', { txt:'Teste rápido', estilo:'pilula', icone:'cadeado' }),
+      B('titulo', { txt:'Quais destes hábitos *atrapalham* o seu resultado?', tam:'m', alinhar:'centro' }),
+      B('texto', { txt:'Você consegue descobrir? **Toque em todos que você acha que atrapalham.**', estilo:'normal', alinhar:'centro', quando:'antes' }),
+      B('texto', { txt:'**Olha a resposta:**', estilo:'normal', alinhar:'centro', quando:'depois' }),
+      B('opcoes', { modo:'varias', layout:'cartoes', colunas:3, marcador:'emoji', revelar:true, contador:true, ops:ops,
+        botaoRevelar:'Revelar a resposta', botao:'Continuar', seloCerta:'Atrapalha', resumo:'Todos os {certas} atrapalham.' }) ] },
+    { id:nid('t'), nome:'Toda semana?', blocos:[ B('selo', { txt:'Antes de continuar', estilo:'cor', icone:'' }),
+      B('titulo', { txt:'Você faz pelo menos *um desses* toda semana?', tam:'m', alinhar:'centro' }),
+      B('texto', { txt:'Responda com sinceridade: isso muda o que você precisa ver na aula.', estilo:'normal', alinhar:'centro' }),
+      B('botao', { txt:'Sim, toda semana', acao:'proxima' }), B('botao', { txt:'Quase nunca', acao:'proxima', estilo:'link' }) ] },
+    { id:nid('t'), nome:'Compromisso', blocos:[ B('selo', { txt:'Última pergunta', estilo:'cor', icone:'' }),
+      B('titulo', { txt:'Você se compromete a assistir a aula *até o final*?', tam:'m', alinhar:'centro' }),
+      B('aviso', { txt:'Assista com o som ligado e até o fim: **a parte mais importante fica no final.**', estilo:'alerta' }),
+      B('botao', { txt:'Eu me comprometo', acao:'link', url:'', porPerfil:false }),
+      B('botao', { txt:'Vou só dar uma olhada rápida', acao:'link', url:'', porPerfil:false, estilo:'link' }),
+      B('lista', { titulo:'Nesta aula você vai descobrir:', itens:['**Primeiro ponto da aula** e por que ele importa', '**Segundo ponto da aula** e por que ele importa', '**Terceiro ponto da aula** e por que ele importa'] }) ] }
+  ];
+  return q;
+}
+
 /* ── salvar ── */
 // Salva 0,7s depois da última mudança, e carimba _updatedAt: com dois Macs e
 // mais de uma pessoa editando, é o carimbo que decide qual versão vence no merge.
@@ -50515,6 +50548,7 @@ function pintarLista(){
         (projetos.length ? projetos : ['Geral']).map(function(p){ return '<option' + (p === ui.projeto ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></label></div>' +
       '<button class="qp-btn qp-primario" type="button" data-qp="criar-exemplo">Começar pelo exemplo completo</button>' +
       '<button class="qp-btn" type="button" data-qp="criar-fotos">Começar pelo escuro com fotos</button>' +
+      '<button class="qp-btn" type="button" data-qp="criar-teste">Começar pelo teste rápido</button>' +
       '<button class="qp-btn" type="button" data-qp="criar-branco">Começar em branco</button>' +
       '<button class="qp-btn qp-fantasma" type="button" data-qp="cancelar-novo">Cancelar</button></div>';
   }
@@ -50549,7 +50583,7 @@ function criarQuiz(modelo){
   nome = nome.trim();
   if (!nome){ aviso('Dê um nome pro quiz'); var n = document.getElementById('qp-novo-nome'); if (n) n.focus(); return; }
   var projeto = (document.getElementById('qp-novo-projeto') || {}).value || '';
-  var q = modelo === 'exemplo' ? modeloExemplo(nome, projeto) : modelo === 'fotos' ? modeloFotos(nome, projeto) : modeloBranco(nome, projeto);
+  var q = modelo === 'exemplo' ? modeloExemplo(nome, projeto) : modelo === 'fotos' ? modeloFotos(nome, projeto) : modelo === 'teste' ? modeloTeste(nome, projeto) : modeloBranco(nome, projeto);
   var l = lista(); l.push(q); s('sl_quizzes', l);
   ui.novoAberto = false;
   abrirQuiz(q.id);
@@ -50733,13 +50767,40 @@ function urlExemplo(destino, perfilId){
 }
 function fotosFaltando(b){ return b.tipo === 'opcoes' && b.layout === 'fotos' ? (b.ops || []).filter(function(o){ return !o.img; }).length : 0; }
 function comsProntos(b){ return (b.coms || []).filter(function(c){ return String(c.nome || '').trim() && String(c.txt || '').trim(); }).length; }
-function resumoBloco(b){
+/* Revelar a resposta (16/12/2026, teste rápido que o Thiago mandou): a pessoa marca várias,
+   toca em revelar e cada opção mostra se era certa. Os textos vazios somem no ar. */
+function revelaNaTela(tela){ return ((tela && tela.blocos) || []).filter(function(x){ return x.tipo === 'opcoes' && x.modo === 'varias' && x.revelar; })[0] || null; }
+function txtOu(v, padrao){ return v == null ? padrao : v; }
+function editorRevelar(b){
+  var h = '<label class="qp-chave"><input type="checkbox" data-check="contador"' + (b.contador ? ' checked' : '') + '>Mostrar quantas a pessoa já marcou ("2 escolhidos")</label>' +
+    '<label class="qp-chave"><input type="checkbox" data-check="revelar"' + (b.revelar ? ' checked' : '') + '>Revelar a resposta depois de marcar</label>';
+  if (!b.revelar) return h + campoTxt('botao', 'Texto do botão', b.botao || 'Continuar');
+  var certas = (b.ops || []).filter(function(o){ return o.certa; }).length;
+  return h + (certas ? '<p class="qp-dica">' + certas + (certas === 1 ? ' opção certa' : ' opções certas') + ' de ' + (b.ops || []).length + '. A pessoa marca, toca no botão e cada opção mostra o resultado. Depois de revelar, não dá mais pra mudar.</p>'
+                     : '<p class="qp-dica qp-erro"><b>Nenhuma opção está como certa.</b> Marque "É uma resposta certa" nas opções acima.</p>') +
+    '<div class="qp-linha-campos">' + campoTxt('botaoRevelar', 'Botão antes de revelar', b.botaoRevelar || 'Revelar a resposta') + campoTxt('botao', 'Botão depois', b.botao || 'Continuar') + '</div>' +
+    '<div class="qp-linha-campos">' + campoTxt('seloCerta', 'Selo nas certas', txtOu(b.seloCerta, 'Certa')) + campoTxt('seloErrada', 'Selo nas erradas', txtOu(b.seloErrada, ''), ' placeholder="vazio = sem selo"') + '</div>' +
+    '<div class="qp-linha-campos">' + campoTxt('txtAcertou', 'Marcou a certa', txtOu(b.txtAcertou, 'Você acertou')) + campoTxt('txtPassou', 'Não marcou a certa', txtOu(b.txtPassou, 'Passou batido')) + campoTxt('txtErrou', 'Marcou a errada', txtOu(b.txtErrou, 'Essa não')) + '</div>' +
+    campoTxt('resumo', 'Frase embaixo, depois de revelar', txtOu(b.resumo, 'Você acertou {acertos} de {certas}.')) +
+    '<p class="qp-dica"><code>{acertos}</code> vira quantas certas a pessoa marcou e <code>{certas}</code> quantas certas existem. Pra trocar um texto da tela depois de revelar (ex.: "Olha a resposta:"), abra o bloco e escolha <b>Aparece › Depois de revelar</b>.</p>';
+}
+function quandoDoBloco(b, tela){
+  var r = revelaNaTela(tela); if (!r || r === b) return '';
+  return '<div class="qp-quando">' + seg('quando', 'Aparece', { sempre:'Sempre', antes:'Antes de revelar', depois:'Depois de revelar' }, b.quando || 'sempre') +
+    (b.quando === 'depois' ? '<p class="qp-dica">Na prévia, marque uma opção e toque em revelar pra ver este bloco.</p>' : '') + '</div>';
+}
+function resumoBloco(b, tela){
+  var r = revelaNaTela(tela || telaSel());
+  var pre = r && r !== b && b.quando === 'antes' ? 'antes de revelar · ' : r && r !== b && b.quando === 'depois' ? 'depois de revelar · ' : '';
+  return pre + resumoBase(b) + (b.tipo === 'opcoes' && b.modo === 'varias' && b.revelar ? ' · revela a resposta' : '');
+}
+function resumoBase(b){
   switch (b.tipo){
     case 'selo': return b.txt;
     case 'comentarios': return comsProntos(b) ? comsProntos(b) + (comsProntos(b) === 1 ? ' comentário' : ' comentários') : 'Sem comentário: não aparece no ar';
     case 'titulo': case 'texto': return semAst(b.txt);
     case 'imagem': return b.src ? (b.alt || 'Imagem') : 'Sem imagem ainda';
-    case 'opcoes': return (b.ops || []).length + ' opções · ' + (b.layout === 'fotos' ? 'com foto' + (fotosFaltando(b) ? ' · ⚠ falta foto em ' + fotosFaltando(b) : '') : (b.layout === 'grade' ? '2 colunas' : 'lista') + ' · ' + (MARCADORES[b.marcador] || '').toLowerCase()) + ' · ' + (b.modo === 'varias' ? 'várias' : 'toque avança');
+    case 'opcoes': return (b.ops || []).length + ' opções · ' + (b.layout === 'fotos' ? 'com foto' + (fotosFaltando(b) ? ' · ⚠ falta foto em ' + fotosFaltando(b) : '') : b.layout === 'cartoes' ? 'cartões em ' + (b.colunas || 3) + ' colunas' : (b.layout === 'grade' ? '2 colunas' : 'lista') + ' · ' + (MARCADORES[b.marcador] || '').toLowerCase()) + ' · ' + (b.modo === 'varias' ? 'várias' : 'toque avança');
     case 'numero': return dec(b.min) + ' a ' + dec(b.max) + ' ' + (b.unidade || '');
     case 'campo': return b.placeholder;
     case 'botao': return b.txt + (b.acao === 'link' ? ' → ' + (b.porPerfil ? 'um link por perfil' : (b.url ? String(b.url).replace(/^https?:\/\//i, '') : '⚠ sem link')) : '');
@@ -50749,6 +50810,8 @@ function resumoBloco(b){
     case 'medidores': return semAst(b.antes) + ' → ' + semAst(b.depois);
     case 'espaco': return b.alt + ' px';
     case 'carregando': return b.seg + ' s · ' + (b.itens || []).length + ' etapas';
+    case 'aviso': return semAst(b.txt);
+    case 'lista': return (b.itens || []).length + ' itens' + (b.titulo ? ' · ' + semAst(b.titulo) : '');
   }
   return '';
 }
@@ -50768,7 +50831,9 @@ var CORES_BLOCO = {
   cronometro: [['numeros', 'Números e caixinhas', 'alerta'], ['rotulo', 'Texto de cima', 'apoio']],
   grafico:    [['linha', 'Cor da linha', 'cor', 'tema'], ['inicio', 'Começo da linha', 'alerta', 'gradiente'], ['meio', 'Meio da linha', 'meio', 'gradiente'], ['fim', 'Fim da linha', 'bom', 'gradiente']],
   medidores:  [['linha', 'Cor das barras', 'cor', 'tema'], ['antes', 'Barra de hoje', 'alerta', 'semaforo'], ['depois', 'Barra do depois', 'bom', 'semaforo']],
-  carregando: [['titulo', 'Título e barra de cima', 'tinta'], ['barra', 'Barra de cada etapa', 'cor']]
+  carregando: [['titulo', 'Título e barra de cima', 'tinta'], ['barra', 'Barra de cada etapa', 'cor']],
+  aviso:      [['cor', 'Cor do quadro e do ícone', 'alerta'], ['texto', 'Cor do texto', 'tinta']],
+  lista:      [['icone', 'Checks e título', 'cor'], ['texto', 'Cor dos itens', 'tinta']]
 };
 function corOk(c){ return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(c || '')) ? c : ''; }
 function lumCor(hex){
@@ -50876,24 +50941,35 @@ function corpoBloco(b, tela){
         '<div class="qp-linha-campos">' + campoNum('min', 'Mínimo', b.min, b.passo) + campoNum('max', 'Máximo', b.max, b.passo) + campoNum('passo', 'De quanto em quanto', b.passo, .5) + '</div>';
     case 'campo':
       return campoTxt('placeholder', 'Texto dentro do campo', b.placeholder) + '<p class="qp-nota">O que a pessoa digita <b>não é gravado</b>. Fica no navegador dela e só vira o <b>{nome}</b> nos textos seguintes.</p>';
+    case 'aviso':
+      return campoArea('txt', 'Texto', b.txt) + seg('estilo', 'Jeito', { alerta:'Alerta', info:'Informação' }, b.estilo || 'alerta') +
+        '<p class="qp-dica"><code>**assim**</code> fica em negrito e <code>*assim*</code> ganha o destaque.</p>';
+    case 'lista':
+      return campoTxt('titulo', 'Título acima (pode ficar vazio)', b.titulo || '') +
+        '<div class="qp-campo"><label>Itens (um por linha, até 10)<textarea class="qp-area" rows="5" data-campo="itens" data-lista data-lista-max="10">' + esc((b.itens || []).join('\n')) + '</textarea></label></div>' +
+        '<p class="qp-dica"><code>**assim**</code> fica em negrito. Sem nenhum item, a lista não aparece no ar.</p>';
     case 'carregando':
       return campoTxt('titulo', 'Título', b.titulo) +
         '<div class="qp-campo"><label>Etapas que vão enchendo (uma por linha)<textarea class="qp-area" rows="3" data-campo="itens" data-lista>' + esc((b.itens || []).join('\n')) + '</textarea></label></div>' +
         seg('seg', 'Duração', { 3:'3 s', 4:'4 s', 5:'5 s', 6:'6 s' }, b.seg) + '<p class="qp-dica">Mais que 5 segundos começa a perder gente antes do resultado.</p>';
     case 'opcoes':
-      return '<div class="qp-linha-campos">' + seg('modo', 'Como responde', { unica:'Toque avança', varias:'Várias + botão' }, b.modo) + seg('layout', 'Arrumação', { lista:'Lista', grade:'2 colunas', fotos:'Com foto' }, b.layout) + '</div>' +
+      var revelaOn = b.modo === 'varias' && !!b.revelar;
+      return '<div class="qp-linha-campos">' + seg('modo', 'Como responde', { unica:'Toque avança', varias:'Várias + botão' }, b.modo) + seg('layout', 'Arrumação', { lista:'Lista', grade:'2 colunas', cartoes:'Cartões', fotos:'Com foto' }, b.layout) + '</div>' +
         (b.layout === 'fotos'
           ? (b.semTexto ? '' : seg('foto', 'Formato da foto', { quadrada:'Quadrada', pe:'Em pé' }, b.foto || 'quadrada')) +
             '<label class="qp-chave"><input type="checkbox" data-check="semTexto"' + (b.semTexto ? ' checked' : '') + '>O texto já está escrito na foto</label>' +
             '<p class="qp-dica">Toque no quadrinho ou arraste a foto pra cima da opção. Ela é ajustada sozinha pra 640 px, que abre rápido no celular.' + (b.semTexto ? ' A faixa com o texto some, mas o texto da opção continua aparecendo em <b>Resultados</b>.' : '') + '</p>'
+          : b.layout === 'cartoes' ? seg('colunas', 'Cartões por linha', { 2:'2', 3:'3' }, String(b.colunas || 3)) + '<p class="qp-dica">Cada cartão mostra o emoji grande em cima e o texto embaixo.</p>'
           : seg('marcador', 'Marcador', MARCADORES, b.marcador)) +
         '<div class="qp-ops">' + (b.ops || []).map(function(o, i){
           var L = String.fromCharCode(65 + i);
-          return '<div class="qp-op-edit" data-op="' + esc(o.id) + '"><div class="qp-op-linha' + (b.marcador === 'emoji' || b.layout === 'fotos' ? '' : ' qp-sem-emoji') + '">' +
-            (b.layout === 'fotos' ? fotoMini(o.img, 'data-op-foto', 'Foto da opção ' + L) : b.marcador === 'emoji' ? '<input class="qp-entrada qp-op-emoji" data-op-campo="emoji" value="' + esc(o.emoji) + '" aria-label="Emoji da opção ' + L + '">' : '') +
+          var comEmoji = b.layout === 'cartoes' || (b.layout !== 'fotos' && b.marcador === 'emoji');
+          return '<div class="qp-op-edit" data-op="' + esc(o.id) + '"><div class="qp-op-linha' + (comEmoji || b.layout === 'fotos' ? '' : ' qp-sem-emoji') + '">' +
+            (b.layout === 'fotos' ? fotoMini(o.img, 'data-op-foto', 'Foto da opção ' + L) : comEmoji ? '<input class="qp-entrada qp-op-emoji" data-op-campo="emoji" value="' + esc(o.emoji) + '" aria-label="Emoji da opção ' + L + '">' : '') +
             '<input class="qp-entrada" data-op-campo="t" value="' + esc(o.t) + '" aria-label="Texto da opção ' + L + '">' +
             '<button class="qp-x" type="button" data-acao="op-tirar" aria-label="Excluir opção ' + L + '">×</button></div>' +
-            '<div class="qp-op-regras">' + (b.layout === 'fotos' && o.img ? '<button type="button" class="qp-cor-voltar" data-acao="op-foto-tirar">tirar foto</button>' : '') +
+            '<div class="qp-op-regras">' + (revelaOn ? '<label class="qp-op-certa"><input type="checkbox" data-op-check="certa"' + (o.certa ? ' checked' : '') + '>É uma resposta certa</label>' : '') +
+              (b.layout === 'fotos' && o.img ? '<button type="button" class="qp-cor-voltar" data-acao="op-foto-tirar">tirar foto</button>' : '') +
               (perfis.length ? '<label>Soma pro perfil <select class="qp-selecao" data-op-campo="perfil"><option value="">nenhum</option>' +
                 perfis.map(function(p){ return '<option value="' + esc(p.id) + '"' + (o.perfil === p.id ? ' selected' : '') + '>' + esc(p.nome) + '</option>'; }).join('') + '</select></label>' +
                 (o.perfil ? '<label>peso <input class="qp-entrada" type="number" min="1" max="5" data-op-campo="peso" value="' + o.peso + '"></label>' : '') : '') +
@@ -50903,7 +50979,7 @@ function corpoBloco(b, tela){
         }).join('') + '</div>' +
         '<button class="qp-btn qp-xs qp-fantasma" type="button" data-acao="op-add" style="margin-bottom:12px">+ Adicionar opção</button>' +
         (perfis.length ? '' : '<p class="qp-dica">Pra separar as pessoas em perfis (e mandar cada um pra uma VSL), crie os perfis em <b>Configurar</b>.</p>') +
-        (b.modo === 'varias' ? campoTxt('botao', 'Texto do botão', b.botao || 'Continuar') : '');
+        (b.modo === 'varias' ? editorRevelar(b) : '');
   }
   return '';
 }
@@ -50924,11 +51000,11 @@ function pintarEditor(){
   (tela.blocos || []).forEach(function(b, i){
     var on = ui.aberto === b.id;
     h += '<div class="qp-bloco-card' + (on ? ' qp-aberto' : '') + '" data-bloco="' + esc(b.id) + '">' +
-      '<div class="qp-bc-cab"><button type="button" class="qp-bc-abre" data-acao="abrir" aria-expanded="' + on + '"><span class="qp-bc-tipo">' + (TIPO_BLOCO[b.tipo] || b.tipo) + '</span><span class="qp-bc-resumo">' + esc(resumoBloco(b)) + '</span></button>' +
+      '<div class="qp-bc-cab"><button type="button" class="qp-bc-abre" data-acao="abrir" aria-expanded="' + on + '"><span class="qp-bc-tipo">' + (TIPO_BLOCO[b.tipo] || b.tipo) + '</span><span class="qp-bc-resumo">' + esc(resumoBloco(b, tela)) + '</span></button>' +
       '<div class="qp-bc-mini"><button class="qp-btn qp-xs" type="button" data-acao="bloco-subir"' + (i === 0 ? ' disabled' : '') + ' aria-label="Subir bloco">↑</button>' +
       '<button class="qp-btn qp-xs" type="button" data-acao="bloco-descer"' + (i === tela.blocos.length - 1 ? ' disabled' : '') + ' aria-label="Descer bloco">↓</button>' +
       '<button class="qp-x" type="button" data-acao="bloco-tirar" aria-label="Excluir bloco">×</button></div></div>' +
-      (on ? '<div class="qp-bc-corpo">' + corpoBloco(b, tela) + coresDoBloco(b) + '</div>' : '') + '</div>';
+      (on ? '<div class="qp-bc-corpo">' + corpoBloco(b, tela) + quandoDoBloco(b, tela) + coresDoBloco(b) + '</div>' : '') + '</div>';
   });
   h += '</div><button class="qp-btn qp-sm qp-fantasma" type="button" data-acao="menu-blocos" aria-expanded="' + ui.menuBlocos + '" style="margin-top:10px">+ Adicionar bloco</button>' +
     (ui.menuBlocos ? '<div class="qp-menu-blocos">' + Object.keys(TIPO_BLOCO).map(function(k){ return '<button class="qp-btn qp-sm" type="button" data-acao="add-bloco" data-tipo="' + k + '">' + TIPO_BLOCO[k] + '</button>'; }).join('') + '</div>' : '');
@@ -50959,7 +51035,8 @@ function editorAparencia(){
   return '<div class="qp-editor-topo"><h2>Aparência</h2><span class="qp-sub">vale pra todas as telas</span></div>' +
     '<div class="qp-secao"><h3>Cores</h3>' +
       '<div class="qp-campo"><span class="qp-rotulo-campo">Botões e resposta marcada</span>' + amostras('cor', [['#2340B8','Azul caneta'],['#16A34A','Verde'],['#1C1F2B','Preto'],['#8A1E3C','Vinho'],['#EA580C','Laranja'],['#E50914','Vermelho']], t.cor) + '</div>' +
-      '<div class="qp-campo"><span class="qp-rotulo-campo">Marca-texto dos *destaques*</span>' + amostras('destaque', [['#FFE066','Amarelo'],['#16A34A','Verde'],['#FFB3C7','Rosa'],['#BFE3FF','Azul claro']], t.destaque) + '</div>' +
+      segT('destaqueEstilo', 'Jeito dos *destaques*', { fundo:'Marca-texto', cor:'Letra colorida' }, t.destaqueEstilo || 'fundo') +
+      '<div class="qp-campo"><span class="qp-rotulo-campo">' + (t.destaqueEstilo === 'cor' ? 'Cor da letra dos *destaques*' : 'Marca-texto dos *destaques*') + '</span>' + amostras('destaque', t.destaqueEstilo === 'cor' ? [['#D7263D','Vermelho'],['#E50914','Vermelho vivo'],['#16A34A','Verde'],['#2340B8','Azul caneta']] : [['#FFE066','Amarelo'],['#16A34A','Verde'],['#FFB3C7','Rosa'],['#BFE3FF','Azul claro']], t.destaque) + '</div>' +
       '<div class="qp-campo"><span class="qp-rotulo-campo">Fundo</span>' + amostras('fundo', [['#FFFFFF','Branco'],['#F4F6FB','Gelo'],['#10131F','Noite'],['#0B0B0B','Preto']], t.fundo) + '</div>' +
       '<label class="qp-chave"><input type="checkbox" data-tema-check="brilho"' + (t.brilho ? ' checked' : '') + '>Brilho da cor dos botões no fundo</label>' + (t.brilho && lumCor(corOk(t.fundo) || '#FFFFFF') >= .2 ? '<p class="qp-dica">O brilho foi feito pra fundo escuro. Experimente o Noite ou o Preto.</p>' : '') + '</div>' +
     '<div class="qp-secao"><h3>Foto no topo</h3><div class="qp-avatar-edit">' + fotoMini(t.avatar, 'data-tema-foto', 'Foto no topo do quiz', true) +
@@ -50971,7 +51048,8 @@ function editorAparencia(){
       '<label class="qp-chave"><input type="checkbox" data-tema-check="voltar"' + (t.voltar !== false ? ' checked' : '') + '>Botão de voltar no topo</label>' +
       '<label class="qp-chave"><input type="checkbox" data-tema-check="progresso"' + (t.progresso !== false ? ' checked' : '') + '>Barra de progresso</label>' +
       (t.progresso !== false ? segT('progressoEstilo', 'Jeito da barra', { barra:'Inteira', partes:'Um traço por tela' }, t.progressoEstilo || 'barra') : '') + '</div>' +
-    '<div class="qp-secao"><h3>Rodapé da primeira tela</h3>' +
+    '<div class="qp-secao"><h3>Rodapé</h3>' +
+      '<label class="qp-chave"><input type="checkbox" data-tema-check="avisoTodas"' + (t.avisoTodas ? ' checked' : '') + '>Mostrar em todas as telas (desligado: só na primeira)</label>' +
       '<div class="qp-campo"><label>Aviso legal<textarea class="qp-area" rows="2" data-tema-txt="aviso">' + esc(t.aviso) + '</textarea></label></div>' +
       '<div class="qp-campo"><label>Empresa e CNPJ<input class="qp-entrada" data-tema-txt="empresa" value="' + esc(t.empresa) + '" placeholder="Razão social · CNPJ"></label></div>' +
       '<p class="qp-dica">Anúncio com promessa de resultado sem aviso legal costuma ser reprovado na Meta.</p></div>';
@@ -51379,7 +51457,9 @@ function novoBloco(tipo){
     prova:{ emoji:'⚡', txt:'*{n} pessoas* concluíram esta semana', real:true }, cronometro:{ min:10, rotulo:'Oferta reservada por', fixo:true },
     grafico:{ dias:90, de:'HOJE', ate:'{dias} dias', estilo:'gradiente' }, medidores:{ antes:'Hoje', depois:'Em {dias} dias', estilo:'semaforo' },
     selo:{ txt:'Aula privada', estilo:'pilula', icone:'cadeado' }, comentarios:{ titulo:'veja o que estão dizendo', coms:[{ nome:'', txt:'', foto:'', tempo:'', curtidas:'' }] },
-    espaco:{ alt:16 }, carregando:{ titulo:'Analisando suas respostas', itens:['Primeira etapa', 'Segunda etapa'], seg:4 }
+    espaco:{ alt:16 }, carregando:{ titulo:'Analisando suas respostas', itens:['Primeira etapa', 'Segunda etapa'], seg:4 },
+    aviso:{ txt:'Um aviso importante pra pessoa ler antes de seguir.', estilo:'alerta' },
+    lista:{ titulo:'Nesta aula você vai descobrir:', itens:['**Primeiro ponto** e o porquê dele', '**Segundo ponto** e o porquê dele', '**Terceiro ponto** e o porquê dele'] }
   }[tipo] || {};
   var b = B(tipo, copia(base));
   if (tipo === 'opcoes') b.ops = [O('Primeira opção'), O('Segunda opção')];
@@ -51553,6 +51633,7 @@ function ligarEventos(raiz){
     if (qp === 'cancelar-novo'){ ui.novoAberto = false; pintarLista(); return; }
     if (qp === 'criar-exemplo'){ criarQuiz('exemplo'); return; }
     if (qp === 'criar-fotos'){ criarQuiz('fotos'); return; }
+    if (qp === 'criar-teste'){ criarQuiz('teste'); return; }
     if (qp === 'criar-branco'){ criarQuiz('branco'); return; }
     if (qp === 'abrir'){ abrirQuiz(el.dataset.id); return; }
     if (!QZ) return;
@@ -51647,6 +51728,7 @@ function ligarEventos(raiz){
     if (el.dataset.tema && ui.modo === 'aparencia'){
       var campo = el.dataset.tema;
       QZ.tema[campo] = campo === 'altura' ? Number(el.dataset.val) : el.dataset.val;
+      if (campo === 'destaqueEstilo' && el.dataset.val === 'cor' && lumCor(corOk(QZ.tema.destaque) || '#FFE066') > .5) QZ.tema.destaque = corOk(QZ.tema.cor) || '#2340B8';
       salvar(); pintarEditor(); atualizarPrevia(); return;
     }
 
@@ -51656,7 +51738,7 @@ function ligarEventos(raiz){
     if (el.dataset.set){
       var b0 = blocoDoEl(el); if (!b0) return;
       var v = el.dataset.val;
-      if (el.dataset.set === 'dias' || el.dataset.set === 'seg') v = Number(v);
+      if (el.dataset.set === 'dias' || el.dataset.set === 'seg' || el.dataset.set === 'colunas') v = Number(v);
       b0[el.dataset.set] = v;
       if (el.dataset.set === 'modo' && v === 'varias' && !b0.botao) b0.botao = 'Continuar';
       if (el.dataset.set === 'acao' && v === 'link' && b0.url == null) b0.url = '';
@@ -51709,7 +51791,7 @@ function ligarEventos(raiz){
         if (tela.blocos.length <= 1){ aviso('A tela precisa de pelo menos um bloco'); return; }
         tela.blocos.splice(bi, 1); if (ui.aberto === b.id) ui.aberto = null;
       }
-      if (acao === 'op-add') b.ops.push(O('Nova opção', b.marcador === 'emoji' ? '⭐' : ''));
+      if (acao === 'op-add') b.ops.push(O('Nova opção', b.marcador === 'emoji' || b.layout === 'cartoes' ? '⭐' : ''));
       if (acao === 'com-add') (b.coms = b.coms || []).push({ nome:'', txt:'', foto:'', tempo:'', curtidas:'' });
       if (acao === 'com-tirar') b.coms.splice(Number(el.closest('[data-com]').dataset.com), 1);
       if (acao === 'op-foto-tirar') b.ops.forEach(function(o){ if (o.id === el.closest('[data-op]').dataset.op) o.img = ''; });
@@ -51754,7 +51836,7 @@ function ligarEventos(raiz){
     if (el.dataset.campo){
       var v = el.value;
       if (el.hasAttribute('data-numero')) v = Number(v) || 0;
-      if (el.hasAttribute('data-lista')) v = el.value.split('\n').map(function(x){ return x.trim(); }).filter(Boolean).slice(0, 6);
+      if (el.hasAttribute('data-lista')) v = el.value.split('\n').map(function(x){ return x.trim(); }).filter(Boolean).slice(0, Number(el.getAttribute('data-lista-max')) || 6);
       b[el.dataset.campo] = v;
     }
     var comBox = el.closest('[data-com]');
@@ -51813,6 +51895,11 @@ function ligarEventos(raiz){
     if (el.dataset.check){ b[el.dataset.check] = el.checked; salvar(); pintarTelas(); pintarEditor(); atualizarPrevia(); return; }
     if (el.dataset.campo === 'url' || el.dataset.campo === 'src'){ salvar(); pintarTelas(); pintarEditor(); return; }
     var opBox = el.closest('[data-op]');
+    if (opBox && el.dataset.opCheck === 'certa'){
+      var oc = b.ops.filter(function(x){ return x.id === opBox.dataset.op; })[0]; if (!oc) return;
+      oc.certa = el.checked;
+      salvar(); pintarEditor(); atualizarPrevia(); return;
+    }
     if (opBox && (el.dataset.opCampo === 'perfil' || el.dataset.opCampo === 'pular')){
       var o = b.ops.filter(function(x){ return x.id === opBox.dataset.op; })[0]; if (!o) return;
       o[el.dataset.opCampo] = el.value;
