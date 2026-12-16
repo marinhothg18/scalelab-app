@@ -148,3 +148,26 @@ test('letra colorida no destaque e rodapé em todas as telas só quando ele esco
   assert.doesNotMatch(ir2({}), /Aviso legal/);
   assert.match(ir2({ avisoTodas: true }), /qz-rodape"><span>Aviso legal/);
 });
+
+// ── cartão de resultado (16/12/2026, quiz da barriga da Eloísa): "5 de 8 sinais" na tela depois da pergunta ──
+test('cartão de resultado conta o que a pessoa marcou na pergunta de várias da tela anterior', () => {
+  const res = { id: 'r1', tipo: 'resultado', valor: '{marcadas} de {opcoes}', legenda: 'sinais de *barriga*', selo: 'Detectada', txt: 'Você marcou **{marcadas}**.' };
+  const q = montar({ id: 'q', slug: 'q', tema: {}, perfis: [], telas: [
+    { id: 't0', nome: 'Sinais', blocos: [pergunta({ revelar: false })] },
+    { id: 't1', nome: 'Resultado', blocos: [res, { id: 'tt', tipo: 'titulo', txt: 'Foram {marcadas}' }] }] });
+  q.marcar('o1'); q.marcar('o3'); q.botao();
+  assert.strictEqual(q.m.estado.i, 1);
+  const c = q.corpo();
+  assert.match(c, /qz-res-valor">2 de 3</);
+  assert.match(c, /qz-res-leg">sinais de <mark>barriga<\/mark></);
+  assert.match(c, /qz-res-selo">Detectada</);
+  assert.match(c, /qz-res-txt">Você marcou <b>2<\/b>\.</);
+  assert.match(c, /Foram 2</, 'a variável vale em qualquer texto');
+});
+
+test('cartão de resultado: vazio some, sem pergunta de várias vira 0 e nada vira HTML', () => {
+  const c = montar(quiz([{ id: 'r', tipo: 'resultado', valor: '{marcadas} de {opcoes}', legenda: '', selo: '<b>x</b>', txt: '  ' }])).corpo();
+  assert.match(c, /qz-res-valor">0 de 0</);
+  assert.doesNotMatch(c, /qz-res-leg|qz-res-txt/);
+  assert.match(c, /qz-res-selo">&lt;b&gt;x/);
+});

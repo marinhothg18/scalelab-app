@@ -50484,7 +50484,8 @@ var ui = { tela:'lista', aba:'montar', modo:'telas', sel:null, aberto:null, menu
 var TIPO_BLOCO = {
   titulo:'Título', texto:'Texto', selo:'Selo', imagem:'Imagem', opcoes:'Pergunta com opções', numero:'Pergunta de número',
   campo:'Campo de nome', botao:'Botão', prova:'Prova social', comentarios:'Comentários', cronometro:'Cronômetro', grafico:'Gráfico de evolução',
-  medidores:'Medidores antes e depois', espaco:'Espaço', carregando:'Carregando', aviso:'Quadro de aviso', lista:'Lista com checks'
+  medidores:'Medidores antes e depois', espaco:'Espaço', carregando:'Carregando', aviso:'Quadro de aviso', lista:'Lista com checks',
+  resultado:'Cartão de resultado'
 };
 var MARCADORES = { nenhum:'Nenhum', letra:'Letra', emoji:'Emoji', bolinha:'Bolinha', caixinha:'Caixinha' };
 
@@ -51003,6 +51004,7 @@ function resumoBase(b){
     case 'carregando': return b.seg + ' s · ' + (b.itens || []).length + ' etapas';
     case 'aviso': return semAst(b.txt);
     case 'lista': return (b.itens || []).length + ' itens' + (b.titulo ? ' · ' + semAst(b.titulo) : '');
+    case 'resultado': return semAst(b.valor) + (b.legenda ? ' ' + semAst(b.legenda) : '') + (b.selo ? ' · ' + b.selo : '');
   }
   return '';
 }
@@ -51024,7 +51026,8 @@ var CORES_BLOCO = {
   medidores:  [['linha', 'Cor das barras', 'cor', 'tema'], ['antes', 'Barra de hoje', 'alerta', 'semaforo'], ['depois', 'Barra do depois', 'bom', 'semaforo']],
   carregando: [['titulo', 'Título e barra de cima', 'tinta'], ['barra', 'Barra de cada etapa', 'cor']],
   aviso:      [['cor', 'Cor do quadro e do ícone', 'alerta'], ['texto', 'Cor do texto', 'tinta']],
-  lista:      [['icone', 'Checks e título', 'cor'], ['texto', 'Cor dos itens', 'tinta']]
+  lista:      [['icone', 'Checks e título', 'cor'], ['texto', 'Cor dos itens', 'tinta']],
+  resultado:  [['cor', 'Número e selo', 'cor'], ['texto', 'Legenda e texto', 'apoio']]
 };
 function corOk(c){ return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(c || '')) ? c : ''; }
 function lumCor(hex){
@@ -51069,7 +51072,7 @@ function corpoBloco(b, tela){
   var perfis = QZ.perfis || [];
   switch (b.tipo){
     case 'titulo':
-      return campoArea('txt', 'Texto', b.txt) + '<p class="qp-dica">Entre <code>*asteriscos*</code> fica com marca-texto. <code>{nome}</code>, <code>{perfil}</code>, <code>{horas}</code>, <code>{total}</code> e <code>{n}</code> viram as respostas.</p>' +
+      return campoArea('txt', 'Texto', b.txt) + '<p class="qp-dica">Entre <code>*asteriscos*</code> fica com marca-texto. <code>{nome}</code>, <code>{perfil}</code>, <code>{horas}</code>, <code>{total}</code>, <code>{marcadas}</code> e <code>{n}</code> viram as respostas.</p>' +
         '<div class="qp-linha-campos">' + seg('tam', 'Tamanho', { g:'Grande', m:'Médio', p:'Pequeno' }, b.tam) + seg('alinhar', 'Alinhamento', { centro:'Centro', esquerda:'Esquerda' }, b.alinhar) + '</div>';
     case 'texto':
       return campoArea('txt', 'Texto', b.txt) + '<div class="qp-linha-campos">' + seg('estilo', 'Estilo', { normal:'Normal', italico:'Itálico', pequeno:'Pequeno' }, b.estilo) + seg('alinhar', 'Alinhamento', { centro:'Centro', esquerda:'Esquerda' }, b.alinhar) + '</div>';
@@ -51135,6 +51138,13 @@ function corpoBloco(b, tela){
     case 'aviso':
       return campoArea('txt', 'Texto', b.txt) + seg('estilo', 'Jeito', { alerta:'Alerta', info:'Informação' }, b.estilo || 'alerta') +
         '<p class="qp-dica"><code>**assim**</code> fica em negrito e <code>*assim*</code> ganha o destaque.</p>';
+    case 'resultado':
+      return campoTxt('valor', 'Número grande', b.valor || '') +
+        '<p class="qp-dica"><code>{marcadas}</code> vira quantas opções a pessoa marcou na última pergunta de várias (desta tela ou de antes) e <code>{opcoes}</code> quantas opções ela tinha: <code>{marcadas} de {opcoes}</code> sai "5 de 8".</p>' +
+        campoTxt('legenda', 'Embaixo do número (pode ficar vazio)', b.legenda || '') +
+        campoTxt('selo', 'Selo colorido (pode ficar vazio)', b.selo || '') +
+        campoArea('txt', 'Texto (pode ficar vazio)', b.txt || '') +
+        '<p class="qp-dica">Na prévia, responda a pergunta de várias antes pra ver o número dela.</p>';
     case 'lista':
       return campoTxt('titulo', 'Título acima (pode ficar vazio)', b.titulo || '') +
         '<div class="qp-campo"><label>Itens (um por linha, até 10)<textarea class="qp-area" rows="5" data-campo="itens" data-lista data-lista-max="10">' + esc((b.itens || []).join('\n')) + '</textarea></label></div>' +
@@ -51217,7 +51227,7 @@ function editorAparencia(){
     return '<div class="qp-amostras">' + cores.map(function(c){ return '<button type="button" class="qp-amostra" data-tema="' + campo + '" data-val="' + c[0] + '" aria-pressed="' + (String(atual).toLowerCase() === c[0].toLowerCase()) + '" aria-label="' + c[1] + '" title="' + c[1] + '" style="background:' + c[0] + '"></button>'; }).join('') +
       '<input type="color" data-tema-cor="' + campo + '" value="' + esc(atual) + '" aria-label="Outra cor"></div>';
   }
-  var fontes = ['Public Sans', 'Inter', 'Montserrat', 'Poppins'];
+  var fontes = ['Public Sans', 'Inter', 'Montserrat', 'Poppins', 'Plus Jakarta Sans'];
   function selFonte(campo, atual){ return '<select class="qp-selecao" data-tema-sel="' + campo + '">' + fontes.map(function(f){ return '<option' + (f === atual ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select>'; }
   function segT(campo, rot, op, atual){
     return '<div class="qp-campo"><span class="qp-rotulo-campo">' + rot + '</span><div class="qp-segmentado" role="group">' +
@@ -51228,8 +51238,8 @@ function editorAparencia(){
       '<div class="qp-campo"><span class="qp-rotulo-campo">Botões e resposta marcada</span>' + amostras('cor', [['#2340B8','Azul caneta'],['#16A34A','Verde'],['#1C1F2B','Preto'],['#8A1E3C','Vinho'],['#EA580C','Laranja'],['#E50914','Vermelho']], t.cor) + '</div>' +
       segT('destaqueEstilo', 'Jeito dos *destaques*', { fundo:'Marca-texto', cor:'Letra colorida' }, t.destaqueEstilo || 'fundo') +
       '<div class="qp-campo"><span class="qp-rotulo-campo">' + (t.destaqueEstilo === 'cor' ? 'Cor da letra dos *destaques*' : 'Marca-texto dos *destaques*') + '</span>' + amostras('destaque', t.destaqueEstilo === 'cor' ? [['#D7263D','Vermelho'],['#E50914','Vermelho vivo'],['#16A34A','Verde'],['#2340B8','Azul caneta']] : [['#FFE066','Amarelo'],['#16A34A','Verde'],['#FFB3C7','Rosa'],['#BFE3FF','Azul claro']], t.destaque) + '</div>' +
-      '<div class="qp-campo"><span class="qp-rotulo-campo">Fundo</span>' + amostras('fundo', [['#FFFFFF','Branco'],['#F4F6FB','Gelo'],['#10131F','Noite'],['#0B0B0B','Preto']], t.fundo) + '</div>' +
-      '<label class="qp-chave"><input type="checkbox" data-tema-check="brilho"' + (t.brilho ? ' checked' : '') + '>Brilho da cor dos botões no fundo</label>' + (t.brilho && lumCor(corOk(t.fundo) || '#FFFFFF') >= .2 ? '<p class="qp-dica">O brilho foi feito pra fundo escuro. Experimente o Noite ou o Preto.</p>' : '') + '</div>' +
+      '<div class="qp-campo"><span class="qp-rotulo-campo">Fundo</span>' + amostras('fundo', [['#FFFFFF','Branco'],['#F4F6FB','Gelo'],['#10131F','Noite'],['#160C0D','Vinho escuro'],['#0B0B0B','Preto']], t.fundo) + '</div>' +
+      '<label class="qp-chave"><input type="checkbox" data-tema-check="brilho"' + (t.brilho ? ' checked' : '') + '>Brilho da cor dos botões no fundo</label>' + '</div>' +
     '<div class="qp-secao"><h3>Foto no topo</h3><div class="qp-avatar-edit">' + fotoMini(t.avatar, 'data-tema-foto', 'Foto no topo do quiz', true) +
       '<div class="qp-sub">O rosto de quem dá a aula ou o logo, em todas as telas.' + (t.avatar ? ' <button type="button" class="qp-cor-voltar" data-qp="avatar-tirar">tirar</button>' : '') + '</div></div></div>' +
     '<div class="qp-secao"><h3>Letras e formas</h3>' +
@@ -51650,7 +51660,8 @@ function novoBloco(tipo){
     selo:{ txt:'Aula privada', estilo:'pilula', icone:'cadeado' }, comentarios:{ titulo:'veja o que estão dizendo', coms:[{ nome:'', txt:'', foto:'', tempo:'', curtidas:'' }] },
     espaco:{ alt:16 }, carregando:{ titulo:'Analisando suas respostas', itens:['Primeira etapa', 'Segunda etapa'], seg:4 },
     aviso:{ txt:'Um aviso importante pra pessoa ler antes de seguir.', estilo:'alerta' },
-    lista:{ titulo:'Nesta aula você vai descobrir:', itens:['**Primeiro ponto** e o porquê dele', '**Segundo ponto** e o porquê dele', '**Terceiro ponto** e o porquê dele'] }
+    lista:{ titulo:'Nesta aula você vai descobrir:', itens:['**Primeiro ponto** e o porquê dele', '**Segundo ponto** e o porquê dele', '**Terceiro ponto** e o porquê dele'] },
+    resultado:{ valor:'{marcadas} de {opcoes}', legenda:'sinais que você marcou', selo:'Resultado', txt:'Explique aqui o que esse resultado quer dizer pra pessoa.' }
   }[tipo] || {};
   var b = B(tipo, copia(base));
   if (tipo === 'opcoes') b.ops = [O('Primeira opção'), O('Segunda opção')];

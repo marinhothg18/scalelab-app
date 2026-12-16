@@ -351,6 +351,7 @@ Pela página de referência que o Thiago mandou (teste rápido antes da aula). T
 - Blocos `aviso` (quadro com ícone, `alerta` ou `info`) e `lista` (checks, até 10 itens; sem item não sai no ar). `**negrito**` vale em qualquer texto.
 - Tema: `destaqueEstilo:'cor'` (o *destaque* vira letra colorida) e `avisoTodas` (rodapé em todas as telas).
 - Modelo "Começar pelo teste rápido" (`modeloTeste`), com textos de exemplo e sem data falsa de prazo. `test/quiz-revelar.test.js`.
+- Bloco `resultado` (Cartão de resultado, 16/12/2026, quiz da barriga da Eloísa): número grande, legenda, selo colorido e texto. `{marcadas}` e `{opcoes}` valem em qualquer texto: quanto a pessoa marcou na última pergunta de várias até aquela tela e quantas opções ela tinha ("5 de 8"). Entraram junto a fonte Plus Jakarta Sans e o fundo Vinho escuro (`#160C0D`); o brilho no fundo branco vira o rosado suave do HTML claro.
 
 ### Regras de tráfego (10/11/2026)
 

@@ -164,6 +164,7 @@ var CSS = [
 '.qz-mk-circulo{position:absolute;top:7px;right:7px;width:19px;height:19px;border-radius:50%;border:1.5px solid color-mix(in srgb,var(--q-apoio) 40%,transparent);color:#fff;font-size:11px;font-weight:800;line-height:1}',
 '.qz-marcada .qz-mk-circulo{background:var(--q-cor);border-color:var(--q-cor)}',
 '.qz-cartoes .qz-rev-info{margin:0;width:100%;align-items:center;text-align:center}',
+'.qz-cartoes .qz-rev-selo{padding:3px 7px;letter-spacing:.04em}',
 '.qz-rev .qz-mk-circulo{display:none}',
 /* Quadro de aviso e lista com checks */
 '.qz-aviso{display:flex;gap:10px;align-items:flex-start;border-radius:var(--q-raio);padding:11px 13px;font-size:13.5px;line-height:1.45;text-align:left;color:var(--q-tinta);',
@@ -177,12 +178,18 @@ var CSS = [
 '.qz-lista li svg{width:20px;height:20px;color:var(--q-cor);margin-top:1px}',
 '.qz-lista-vazia{margin:0;font-size:13px;color:var(--q-apoio);text-align:center}',
 '.qz.qz-destaque-cor mark{background:none;color:var(--q-destaque);padding:0;border-radius:0}',
+/* Cartão de resultado: o número grande conta o que a pessoa marcou ("5 de 8") */
+'.qz-res{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;padding:22px 18px 20px;border:1.5px solid var(--q-linha);border-radius:calc(var(--q-raio) + 4px);background:var(--q-fundo)}',
+'.qz-res-valor{font-family:var(--q-ft),system-ui,sans-serif;font-size:50px;font-weight:800;line-height:1.05;letter-spacing:-.03em;color:var(--q-cor);font-variant-numeric:tabular-nums;text-wrap:balance}',
+'.qz-res-leg{font-size:13.5px;line-height:1.4;color:var(--q-apoio)}',
+'.qz-res-selo{margin-top:10px;display:inline-block;padding:5px 13px;border-radius:999px;background:var(--q-cor);color:var(--q-botao-txt);font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;line-height:1.35}',
+'.qz-res-txt{margin:10px 0 0;font-size:14.5px;line-height:1.5;color:var(--q-apoio);text-wrap:pretty}',
 '.qz-entra{animation:qz-entra .22s ease both}',
 '@keyframes qz-entra{from{opacity:.001;transform:translateY(6px)}to{opacity:1;transform:none}}',
 '@media (prefers-reduced-motion:reduce){.qz *,.qz *::before,.qz *::after{animation-duration:.001ms!important;transition-duration:.001ms!important}}'
 ].join('\n');
 
-var FONTES = { 'Public Sans':1, 'Inter':1, 'Montserrat':1, 'Poppins':1 };
+var FONTES = { 'Public Sans':1, 'Inter':1, 'Montserrat':1, 'Poppins':1, 'Plus Jakarta Sans':1 };
 
 function esc(s){
   return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
@@ -220,7 +227,8 @@ var CORES_BLOCO = {
   medidores:  { antes:'--q-alerta', depois:'--q-bom', linha:'--q-cor' },
   carregando: { titulo:'--q-tinta', barra:'--q-cor' },
   aviso:      { cor:'--q-av-esc', texto:'--q-tinta' },
-  lista:      { icone:'--q-cor', texto:'--q-tinta' }
+  lista:      { icone:'--q-cor', texto:'--q-tinta' },
+  resultado:  { cor:'--q-cor', texto:'--q-apoio' }
 };
 function estiloBloco(b){
   var mapa = CORES_BLOCO[b.tipo] || {}, c = b.cor || {}, fora = [];
@@ -230,6 +238,7 @@ function estiloBloco(b){
   // texto do botão e do marca-texto: se ele não escolher, o motor põe claro ou
   // escuro conforme o fundo — senão sai branco no amarelo
   if (b.tipo === 'botao' && corValida(c.fundo, '') && !corValida(c.texto, '')) fora.push('--q-botao-txt:' + (lum(c.fundo) > .55 ? '#14172B' : '#FFFFFF'));
+  if (b.tipo === 'resultado' && corValida(c.cor, '')) fora.push('--q-botao-txt:' + (lum(c.cor) > .55 ? '#14172B' : '#FFFFFF'));
   if (corValida(c.destaque, '')) fora.push('--q-destaque-txt:' + (lum(c.destaque) > .45 ? '#14172B' : '#FFFFFF'));
   var raio = { reto:'6px', suave:'14px', redondo:'24px' }[b.raio];   // 'tema' e vazio seguem o tema
   if (raio) fora.push('--q-raio:' + raio);
@@ -302,10 +311,17 @@ function montar(raiz, quiz, op){
     ps.forEach(function(p){ if ((soma[p.id] || 0) > maior){ maior = soma[p.id]; melhor = p; } });
     return melhor;
   }
+  // A última pergunta de várias até esta tela: {marcadas} é quanto a pessoa marcou nela e {opcoes} quantas opções tinha
+  function ultimaDeVarias(){
+    var ts = telas(), achou = null;
+    for (var i = 0; i <= st.i && i < ts.length; i++) (ts[i].blocos || []).forEach(function(b){ if (b.tipo === 'opcoes' && b.modo === 'varias') achou = b; });
+    return achou;
+  }
   function variaveis(){
-    var g = blocoDe('grafico'), dias = g ? (Number(g.dias) || 90) : 90, horas = valorHoras(), p = perfilCalculado();
+    var g = blocoDe('grafico'), dias = g ? (Number(g.dias) || 90) : 90, horas = valorHoras(), p = perfilCalculado(), uv = ultimaDeVarias();
     return { nome: st.nome.trim() || 'Você', horas: dec(horas), dias: dias, total: num(horas * dias),
-             perfil: p ? p.nome : '', n: op.n != null ? num(op.n) : '—' };
+             perfil: p ? p.nome : '', n: op.n != null ? num(op.n) : '—',
+             marcadas: uv ? (st.resp[uv.id] || []).length : 0, opcoes: uv ? (uv.ops || []).length : 0 };
   }
   function rico(s, extra){
     var v = variaveis();
@@ -361,7 +377,7 @@ function montar(raiz, quiz, op){
     var certas = ops.filter(function(o){ return o.certa; });
     var acertos = certas.filter(function(o){ return marc.indexOf(o.id) >= 0; }).length;
     var s = texto(b.resumo, 'Você acertou {acertos} de {certas}.');
-    return s.trim() ? '<p class="qz-rev-resumo">' + rico(s, { acertos: acertos, certas: certas.length, marcadas: marc.length, total: ops.length }) + '</p>' : '';
+    return s.trim() ? '<p class="qz-rev-resumo">' + rico(s, { acertos: acertos, certas: certas.length, marcadas: marc.length, total: ops.length, opcoes: ops.length }) + '</p>' : '';
   }
   // As fotos da próxima tela já vêm baixadas: no 4G a opção não aparece vazia depois do toque
   function adiantarFotos(i){
@@ -494,6 +510,11 @@ function montar(raiz, quiz, op){
       case 'cronometro':
         return '<div class="qz-crono"><div class="qz-crono-rot">' + rico(b.rotulo) + '</div><div class="qz-crono-cx">' +
           '<span><b data-qz-crono="mm">00</b><small>min</small></span><i>:</i><span><b data-qz-crono="ss">00</b><small>seg</small></span></div></div>';
+      case 'resultado':
+        return '<div class="qz-res">' + '<div class="qz-res-valor">' + rico(b.valor) + '</div>' +
+          (String(b.legenda || '').trim() ? '<div class="qz-res-leg">' + rico(b.legenda) + '</div>' : '') +
+          (String(b.selo || '').trim() ? '<span class="qz-res-selo">' + esc(b.selo) + '</span>' : '') +
+          (String(b.txt || '').trim() ? '<p class="qz-res-txt">' + rico(b.txt) + '</p>' : '') + '</div>';
       case 'aviso':
         return String(b.txt || '').trim() ? '<div class="qz-aviso' + (b.estilo === 'info' ? ' qz-aviso-info' : '') + '" role="note">' + (b.estilo === 'info' ? SVG_INFO : SVG_ALERTA) + '<p>' + rico(b.txt) + '</p></div>' : '';
       case 'lista': {
