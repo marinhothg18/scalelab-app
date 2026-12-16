@@ -26380,7 +26380,8 @@ async function _mcpExecutar(nome, a, tk) {
     top.forEach(l => {
       const c = curvas[l.nome];
       t += '\n' + l.nome + (l.veiculacoes > 1 ? ' (' + l.veiculacoes + ' veiculações)' : '') + '\n';
-      t += '  ' + _mcpNum(l.playsUnicos) + ' plays únicos de ' + _mcpNum(l.visUnicas) + ' views únicas · play rate ' + _mcpPct(l.playRate) + '\n';
+      t += '  ' + _mcpNum(l.playsUnicos) + (l.playsUnicos === 1 ? ' play único de ' : ' plays únicos de ') + _mcpNum(l.visUnicas) +
+        (l.visUnicas === 1 ? ' view única' : ' views únicas') + ' · play rate ' + _mcpPct(l.playRate) + '\n';
       if (l.playsUnicos > 0) {
         const ret = (c && c.length) ? marcos.map(m => { const p = noSeg(c, m); return (m / 60) + ' min ' + pct0(p ? p.y : 0); }) : [];
         t += '  retenção: ' + (ret.length ? ret.join(' · ') : (erroCurva ? 'a VTurb não mandou a curva agora' : 'sem curva')) +
