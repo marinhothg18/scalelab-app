@@ -24988,7 +24988,30 @@ function _sementeQuizzes(arquivo, marca) {
     console.log('[QUIZ] semente ' + arquivo + ': ' + novos.length + ' quiz(zes) em rascunho' + (novos.length ? ' (' + novos.map(q => q.slug).join(', ') + ')' : ''));
   } catch (e) { console.error('[QUIZ] semente ' + arquivo + ' falhou:', e.message); }
 }
-if (SOU_TMX) _sementeQuizzes('quizzes-eloisa.json', '.semente-quizzes-eloisa');
+// Troca a foto do topo dos quizzes de uma semente que já entrou (16/12/2026: foto nova da Eloísa).
+// Só mexe na foto, e só nos quizzes da semente: o resto do que alguém editou fica.
+function _sementeTrocarFoto(arquivo, marca) {
+  try {
+    const fMarca = path.join(DATA_DIR, marca);
+    if (fs.existsSync(fMarca)) return;
+    const sem = JSON.parse(fs.readFileSync(path.join(__dirname, 'sementes', arquivo), 'utf8'));
+    if (!sem.avatarJpg) return;
+    const ids = new Set((sem.quizzes || []).map(q => q && q.id));
+    const db = readDB();
+    const lista = Array.isArray(db.store[KEY_QUIZZES]) ? db.store[KEY_QUIZZES] : [];
+    const alvo = lista.filter(q => q && ids.has(q.id) && q.tema);
+    if (alvo.length) {
+      const nome = 'qi' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex') + '.jpg';
+      fs.writeFileSync(path.join(QUIZ_IMG_DIR, nome), Buffer.from(sem.avatarJpg, 'base64'));
+      alvo.forEach(q => { q.tema = Object.assign({}, q.tema, { avatar: BASE_PUBLICA + '/qi/' + nome }); q._updatedAt = Date.now(); });
+      db.timestamps[KEY_QUIZZES] = now();
+      writeDB(db);
+    }
+    fs.writeFileSync(fMarca, new Date().toISOString());
+    console.log('[QUIZ] foto nova (' + arquivo + ') em ' + alvo.length + ' quiz(zes)');
+  } catch (e) { console.error('[QUIZ] foto nova ' + arquivo + ' falhou:', e.message); }
+}
+if (SOU_TMX) { _sementeQuizzes('quizzes-eloisa.json', '.semente-quizzes-eloisa'); _sementeTrocarFoto('quizzes-eloisa.json', '.semente-quizzes-eloisa-foto2'); }
 
 // readDB lê e parseia o banco inteiro. A página do quiz recebe tráfego pago:
 // ler o banco por visitante derrubaria o servidor num pico de campanha. Os
