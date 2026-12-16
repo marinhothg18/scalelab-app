@@ -53,3 +53,6 @@ quiz_img/
 # Spy de anúncios rodando local: vídeos e temporários (o banco já cai no *.sqlite)
 spy_midia/
 spy_tmp/
+
+# marca das sementes que entram uma vez (rodando local)
+.semente-*

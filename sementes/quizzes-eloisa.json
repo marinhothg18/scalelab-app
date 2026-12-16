@@ -1,0 +1,1108 @@
+{
+ "sobre": "Quizzes da Eloísa (16/12/2026), do HTML que o Thiago mandou. Entram uma vez em sl_quizzes, em rascunho.",
+ "avatarJpg": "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",
+ "quizzes": [
+  {
+   "id": "qzmxqrlbe81bip",
+   "slug": "barriga-de-insulina-vinho",
+   "nome": "Barriga de insulina · vinho",
+   "projeto": "ELOISA 21 DIAS",
+   "ativo": false,
+   "dominio": "",
+   "criadoEm": "2026-12-16T23:31:31.952Z",
+   "tema": {
+    "cor": "#E10E1D",
+    "destaque": "#E10E1D",
+    "destaqueEstilo": "cor",
+    "fundo": "#160C0D",
+    "brilho": true,
+    "fonteTitulo": "Plus Jakarta Sans",
+    "fonteTexto": "Plus Jakarta Sans",
+    "raio": "suave",
+    "altura": 56,
+    "voltar": false,
+    "progresso": true,
+    "progressoEstilo": "partes",
+    "avatar": "",
+    "aviso": "Este teste é educativo e não é diagnóstico. Os resultados variam de pessoa para pessoa e dependem de alimentação, rotina e outros fatores. Não substitui a consulta com nutricionista ou médico. Este site não é afiliado, associado nem endossado pelo Facebook, Instagram, Meta Platforms, Google ou TikTok.",
+    "avisoTodas": true,
+    "empresa": ""
+   },
+   "perfis": [],
+   "pixels": {
+    "meta": "",
+    "tiktok": ""
+   },
+   "mapa": {
+    "funil": "",
+    "etapa": ""
+   },
+   "telas": [
+    {
+     "id": "tmxqrlbedere2",
+     "nome": "Sinais",
+     "blocos": [
+      {
+       "id": "bmxqrlbed2drn",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbed34g4",
+       "tipo": "titulo",
+       "txt": "Sua barriga é *gordura comum* ou *barriga de insulina*?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed4ti9",
+       "tipo": "texto",
+       "txt": "Descubra em 30 segundos. Marque tudo o que acontece com você.",
+       "estilo": "normal",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbedd133",
+       "tipo": "opcoes",
+       "modo": "varias",
+       "layout": "lista",
+       "marcador": "emoji",
+       "contador": true,
+       "botao": "Ver meu resultado",
+       "ops": [
+        {
+         "id": "omxqrlbed56p5",
+         "t": "Acordo com a barriga lisa e à noite ela está estufada",
+         "emoji": "🌙",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbed60o1",
+         "t": "Como pouco e mesmo assim não emagreço",
+         "emoji": "🍽️",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbed7agk",
+         "t": "Tomo café e às 10h já estou com fome",
+         "emoji": "☕",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbed82e6",
+         "t": "Depois do almoço bate um sono forte",
+         "emoji": "😴",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbed96rx",
+         "t": "No fim da tarde sinto vontade de doce",
+         "emoji": "🍫",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbeda75k",
+         "t": "Engordo primeiro na barriga",
+         "emoji": "🎯",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbedbtcp",
+         "t": "Já fiz dieta e não perdi a barriga",
+         "emoji": "🥗",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbedc650",
+         "t": "Já fiz dieta, perdi e ela voltou",
+         "emoji": "🔁",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "tmxqrlbedkngz",
+     "nome": "Resultado",
+     "blocos": [
+      {
+       "id": "bmxqrlbedflhf",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbedghio",
+       "tipo": "selo",
+       "txt": "Seu resultado",
+       "estilo": "cor",
+       "icone": ""
+      },
+      {
+       "id": "bmxqrlbedhchw",
+       "tipo": "titulo",
+       "txt": "Sua barriga é *de insulina*",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbedir6c",
+       "tipo": "resultado",
+       "valor": "{marcadas} de {opcoes}",
+       "legenda": "sinais de barriga de insulina",
+       "selo": "Barriga de insulina detectada",
+       "txt": "Os sinais que você marcou mostram que a sua barriga é de insulina. Boa parte dela não é falta de esforço, é a insulina guardando gordura bem ali. Por isso comer menos não tem resolvido."
+      },
+      {
+       "id": "bmxqrlbedjz7d",
+       "tipo": "botao",
+       "txt": "Continuar",
+       "acao": "proxima"
+      }
+     ]
+    },
+    {
+     "id": "tmxqrlbedrcxk",
+     "nome": "Há quanto tempo",
+     "blocos": [
+      {
+       "id": "bmxqrlbedl1tb",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbedmc9g",
+       "tipo": "selo",
+       "txt": "Antes de continuar",
+       "estilo": "cor",
+       "icone": ""
+      },
+      {
+       "id": "bmxqrlbedna72",
+       "tipo": "titulo",
+       "txt": "Há quanto tempo a barriga *te incomoda*?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbedoq4n",
+       "tipo": "texto",
+       "txt": "Seja sincera. Isso muda o que você precisa ver na aula.",
+       "estilo": "normal",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbedpu4k",
+       "tipo": "botao",
+       "txt": "Há mais de 1 ano",
+       "acao": "proxima"
+      },
+      {
+       "id": "bmxqrlbedqihh",
+       "tipo": "botao",
+       "txt": "Começou há pouco tempo",
+       "acao": "proxima",
+       "estilo": "link"
+      }
+     ]
+    },
+    {
+     "id": "tmxqrlbedzaji",
+     "nome": "Compromisso",
+     "blocos": [
+      {
+       "id": "bmxqrlbedsjv9",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbedt0am",
+       "tipo": "selo",
+       "txt": "Última pergunta",
+       "estilo": "cor",
+       "icone": ""
+      },
+      {
+       "id": "bmxqrlbedutou",
+       "tipo": "titulo",
+       "txt": "Você se compromete a assistir essa aula *até o final* e me mandar uma opinião sincera depois?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbedvlcd",
+       "tipo": "aviso",
+       "txt": "Esta aula está disponível gratuitamente **por tempo limitado**. Assista agora antes que o acesso seja encerrado.",
+       "estilo": "alerta"
+      },
+      {
+       "id": "bmxqrlbedwp5n",
+       "tipo": "botao",
+       "txt": "Eu me comprometo",
+       "acao": "link",
+       "url": "https://eloisaruiz.com/aula",
+       "porPerfil": false
+      },
+      {
+       "id": "bmxqrlbedxcdo",
+       "tipo": "botao",
+       "txt": "Vou só dar uma olhada rápida",
+       "acao": "link",
+       "url": "https://eloisaruiz.com/aula",
+       "porPerfil": false,
+       "estilo": "link"
+      },
+      {
+       "id": "bmxqrlbedyqli",
+       "tipo": "lista",
+       "titulo": "Nessa aula gratuita você vai descobrir:",
+       "itens": [
+        "**Por que a sua barriga cresce mesmo comendo pouco**, e por que cortar comida não resolve.",
+        "**Os cafés da manhã \"saudáveis\" que fazem a fome bater às dez**, e o que fazer antes deles.",
+        "**O hormônio que a canetinha copia** e que o seu corpo já fabrica de graça.",
+        "**A bebida de 30 segundos**, com 3 coisas que você tem em casa, que eu tomo antes de comer.",
+        "**Como as minhas alunas secam a barriga em 21 dias** sem cortar o pão."
+       ]
+      }
+     ]
+    }
+   ],
+   "_updatedAt": 1797463891957,
+   "tenant_id": "axcend-interno"
+  },
+  {
+   "id": "qzmxqrlbed10myf",
+   "slug": "barriga-de-insulina-branco",
+   "nome": "Barriga de insulina · branco",
+   "projeto": "ELOISA 21 DIAS",
+   "ativo": false,
+   "dominio": "",
+   "criadoEm": "2026-12-16T23:31:31.957Z",
+   "tema": {
+    "cor": "#E10E1D",
+    "destaque": "#E10E1D",
+    "destaqueEstilo": "cor",
+    "fundo": "#FFFFFF",
+    "brilho": true,
+    "fonteTitulo": "Plus Jakarta Sans",
+    "fonteTexto": "Plus Jakarta Sans",
+    "raio": "suave",
+    "altura": 56,
+    "voltar": false,
+    "progresso": true,
+    "progressoEstilo": "partes",
+    "avatar": "",
+    "aviso": "Este teste é educativo e não é diagnóstico. Os resultados variam de pessoa para pessoa e dependem de alimentação, rotina e outros fatores. Não substitui a consulta com nutricionista ou médico. Este site não é afiliado, associado nem endossado pelo Facebook, Instagram, Meta Platforms, Google ou TikTok.",
+    "avisoTodas": true,
+    "empresa": ""
+   },
+   "perfis": [],
+   "pixels": {
+    "meta": "",
+    "tiktok": ""
+   },
+   "mapa": {
+    "funil": "",
+    "etapa": ""
+   },
+   "telas": [
+    {
+     "id": "tmxqrlbed1dn9b",
+     "nome": "Sinais",
+     "blocos": [
+      {
+       "id": "bmxqrlbed11p84",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbed12rri",
+       "tipo": "titulo",
+       "txt": "Sua barriga é *gordura comum* ou *barriga de insulina*?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed13q57",
+       "tipo": "texto",
+       "txt": "Descubra em 30 segundos. Marque tudo o que acontece com você.",
+       "estilo": "normal",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed1cyss",
+       "tipo": "opcoes",
+       "modo": "varias",
+       "layout": "lista",
+       "marcador": "emoji",
+       "contador": true,
+       "botao": "Ver meu resultado",
+       "ops": [
+        {
+         "id": "omxqrlbed14mh0",
+         "t": "Acordo com a barriga lisa e à noite ela está estufada",
+         "emoji": "🌙",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbed15r12",
+         "t": "Como pouco e mesmo assim não emagreço",
+         "emoji": "🍽️",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbed169sg",
+         "t": "Tomo café e às 10h já estou com fome",
+         "emoji": "☕",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbed17uhg",
+         "t": "Depois do almoço bate um sono forte",
+         "emoji": "😴",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbed18vi9",
+         "t": "No fim da tarde sinto vontade de doce",
+         "emoji": "🍫",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbed194hx",
+         "t": "Engordo primeiro na barriga",
+         "emoji": "🎯",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbed1axg7",
+         "t": "Já fiz dieta e não perdi a barriga",
+         "emoji": "🥗",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        },
+        {
+         "id": "omxqrlbed1buv8",
+         "t": "Já fiz dieta, perdi e ela voltou",
+         "emoji": "🔁",
+         "perfil": "",
+         "peso": 1,
+         "pular": ""
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "tmxqrlbed1j6fi",
+     "nome": "Resultado",
+     "blocos": [
+      {
+       "id": "bmxqrlbed1etcd",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbed1f74z",
+       "tipo": "selo",
+       "txt": "Seu resultado",
+       "estilo": "cor",
+       "icone": ""
+      },
+      {
+       "id": "bmxqrlbed1g6bo",
+       "tipo": "titulo",
+       "txt": "Sua barriga é *de insulina*",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed1hn0k",
+       "tipo": "resultado",
+       "valor": "{marcadas} de {opcoes}",
+       "legenda": "sinais de barriga de insulina",
+       "selo": "Barriga de insulina detectada",
+       "txt": "Os sinais que você marcou mostram que a sua barriga é de insulina. Boa parte dela não é falta de esforço, é a insulina guardando gordura bem ali. Por isso comer menos não tem resolvido."
+      },
+      {
+       "id": "bmxqrlbed1ieok",
+       "tipo": "botao",
+       "txt": "Continuar",
+       "acao": "proxima"
+      }
+     ]
+    },
+    {
+     "id": "tmxqrlbed1qfm3",
+     "nome": "Há quanto tempo",
+     "blocos": [
+      {
+       "id": "bmxqrlbed1kqx0",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbed1lpfk",
+       "tipo": "selo",
+       "txt": "Antes de continuar",
+       "estilo": "cor",
+       "icone": ""
+      },
+      {
+       "id": "bmxqrlbed1m03p",
+       "tipo": "titulo",
+       "txt": "Há quanto tempo a barriga *te incomoda*?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed1nzd3",
+       "tipo": "texto",
+       "txt": "Seja sincera. Isso muda o que você precisa ver na aula.",
+       "estilo": "normal",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed1obba",
+       "tipo": "botao",
+       "txt": "Há mais de 1 ano",
+       "acao": "proxima"
+      },
+      {
+       "id": "bmxqrlbed1p0x9",
+       "tipo": "botao",
+       "txt": "Começou há pouco tempo",
+       "acao": "proxima",
+       "estilo": "link"
+      }
+     ]
+    },
+    {
+     "id": "tmxqrlbed1y4li",
+     "nome": "Compromisso",
+     "blocos": [
+      {
+       "id": "bmxqrlbed1rt4q",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbed1sxi2",
+       "tipo": "selo",
+       "txt": "Última pergunta",
+       "estilo": "cor",
+       "icone": ""
+      },
+      {
+       "id": "bmxqrlbed1ta17",
+       "tipo": "titulo",
+       "txt": "Você se compromete a assistir essa aula *até o final* e me mandar uma opinião sincera depois?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed1ue2f",
+       "tipo": "aviso",
+       "txt": "Esta aula está disponível gratuitamente **por tempo limitado**. Assista agora antes que o acesso seja encerrado.",
+       "estilo": "alerta"
+      },
+      {
+       "id": "bmxqrlbed1vnx4",
+       "tipo": "botao",
+       "txt": "Eu me comprometo",
+       "acao": "link",
+       "url": "https://eloisaruiz.com/aula",
+       "porPerfil": false
+      },
+      {
+       "id": "bmxqrlbed1wkg5",
+       "tipo": "botao",
+       "txt": "Vou só dar uma olhada rápida",
+       "acao": "link",
+       "url": "https://eloisaruiz.com/aula",
+       "porPerfil": false,
+       "estilo": "link"
+      },
+      {
+       "id": "bmxqrlbed1xwjq",
+       "tipo": "lista",
+       "titulo": "Nessa aula gratuita você vai descobrir:",
+       "itens": [
+        "**Por que a sua barriga cresce mesmo comendo pouco**, e por que cortar comida não resolve.",
+        "**Os cafés da manhã \"saudáveis\" que fazem a fome bater às dez**, e o que fazer antes deles.",
+        "**O hormônio que a canetinha copia** e que o seu corpo já fabrica de graça.",
+        "**A bebida de 30 segundos**, com 3 coisas que você tem em casa, que eu tomo antes de comer.",
+        "**Como as minhas alunas secam a barriga em 21 dias** sem cortar o pão."
+       ]
+      }
+     ]
+    }
+   ],
+   "_updatedAt": 1797463891957,
+   "tenant_id": "axcend-interno"
+  },
+  {
+   "id": "qzmxqrlbed1zlt4",
+   "slug": "cafes-saudaveis-vinho",
+   "nome": "Cafés saudáveis · vinho",
+   "projeto": "ELOISA 21 DIAS",
+   "ativo": false,
+   "dominio": "",
+   "criadoEm": "2026-12-16T23:31:31.957Z",
+   "tema": {
+    "cor": "#E10E1D",
+    "destaque": "#E10E1D",
+    "destaqueEstilo": "cor",
+    "fundo": "#160C0D",
+    "brilho": true,
+    "fonteTitulo": "Plus Jakarta Sans",
+    "fonteTexto": "Plus Jakarta Sans",
+    "raio": "suave",
+    "altura": 56,
+    "voltar": false,
+    "progresso": true,
+    "progressoEstilo": "partes",
+    "avatar": "",
+    "aviso": "Este teste é educativo e não é diagnóstico. Os resultados variam de pessoa para pessoa e dependem de alimentação, rotina e outros fatores. Não substitui a consulta com nutricionista ou médico. Este site não é afiliado, associado nem endossado pelo Facebook, Instagram, Meta Platforms, Google ou TikTok.",
+    "avisoTodas": true,
+    "empresa": ""
+   },
+   "perfis": [],
+   "pixels": {
+    "meta": "",
+    "tiktok": ""
+   },
+   "mapa": {
+    "funil": "",
+    "etapa": ""
+   },
+   "telas": [
+    {
+     "id": "tmxqrlbed2ba2t",
+     "nome": "Cafés",
+     "blocos": [
+      {
+       "id": "bmxqrlbed20xuz",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbed21y40",
+       "tipo": "titulo",
+       "txt": "Quais desses cafés da manhã *\"saudáveis\"* fazem a sua barriga crescer?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed22gbx",
+       "tipo": "texto",
+       "txt": "Você consegue descobrir? **Toque em todos que você acha que fazem a barriga crescer.**",
+       "estilo": "normal",
+       "alinhar": "centro",
+       "quando": "antes"
+      },
+      {
+       "id": "bmxqrlbed23vje",
+       "tipo": "texto",
+       "txt": "**Olha a resposta:**",
+       "estilo": "normal",
+       "alinhar": "centro",
+       "quando": "depois"
+      },
+      {
+       "id": "bmxqrlbed2a1rg",
+       "tipo": "opcoes",
+       "modo": "varias",
+       "layout": "cartoes",
+       "colunas": 3,
+       "marcador": "emoji",
+       "revelar": true,
+       "contador": true,
+       "ops": [
+        {
+         "id": "omxqrlbed24l6e",
+         "t": "Pão integral",
+         "emoji": "🍞",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        },
+        {
+         "id": "omxqrlbed25g5j",
+         "t": "Tapioca",
+         "emoji": "🫓",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        },
+        {
+         "id": "omxqrlbed2613a",
+         "t": "Iogurte com granola",
+         "emoji": "🥣",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        },
+        {
+         "id": "omxqrlbed272hw",
+         "t": "Suco natural",
+         "emoji": "🧃",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        },
+        {
+         "id": "omxqrlbed28mgx",
+         "t": "Fruta sozinha",
+         "emoji": "🍌",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        },
+        {
+         "id": "omxqrlbed29tfu",
+         "t": "Café com leite e pão",
+         "emoji": "🥛",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        }
+       ],
+       "botaoRevelar": "Revelar a resposta",
+       "botao": "Continuar",
+       "seloCerta": "Faz crescer",
+       "seloErrada": "",
+       "txtAcertou": "Você acertou",
+       "txtPassou": "Passou batido",
+       "txtErrou": "",
+       "resumo": "Todos os {certas} fazem, quando chegam sozinhos no estômago."
+      }
+     ]
+    },
+    {
+     "id": "tmxqrlbed2ihj1",
+     "nome": "Toda semana?",
+     "blocos": [
+      {
+       "id": "bmxqrlbed2cqvr",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbed2dkvk",
+       "tipo": "selo",
+       "txt": "Antes de continuar",
+       "estilo": "cor",
+       "icone": ""
+      },
+      {
+       "id": "bmxqrlbed2ey58",
+       "tipo": "titulo",
+       "txt": "Você come pelo menos *um desses 6* toda semana?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed2fk59",
+       "tipo": "texto",
+       "txt": "Seja sincera. Isso muda o que você precisa ver na aula.",
+       "estilo": "normal",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed2gk29",
+       "tipo": "botao",
+       "txt": "Sim, como toda semana",
+       "acao": "proxima"
+      },
+      {
+       "id": "bmxqrlbed2hlon",
+       "tipo": "botao",
+       "txt": "Quase nunca",
+       "acao": "proxima",
+       "estilo": "link"
+      }
+     ]
+    },
+    {
+     "id": "tmxqrlbed2qw11",
+     "nome": "Compromisso",
+     "blocos": [
+      {
+       "id": "bmxqrlbed2j2r5",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbed2kmzm",
+       "tipo": "selo",
+       "txt": "Última pergunta",
+       "estilo": "cor",
+       "icone": ""
+      },
+      {
+       "id": "bmxqrlbed2lbdz",
+       "tipo": "titulo",
+       "txt": "Você se compromete a assistir essa aula *até o final* e me mandar uma opinião sincera depois?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed2mm67",
+       "tipo": "aviso",
+       "txt": "Esta aula está disponível gratuitamente **por tempo limitado**. Assista agora antes que o acesso seja encerrado.",
+       "estilo": "alerta"
+      },
+      {
+       "id": "bmxqrlbed2nq47",
+       "tipo": "botao",
+       "txt": "Eu me comprometo",
+       "acao": "link",
+       "url": "https://eloisaruiz.com/aula",
+       "porPerfil": false
+      },
+      {
+       "id": "bmxqrlbed2ob9z",
+       "tipo": "botao",
+       "txt": "Vou só dar uma olhada rápida",
+       "acao": "link",
+       "url": "https://eloisaruiz.com/aula",
+       "porPerfil": false,
+       "estilo": "link"
+      },
+      {
+       "id": "bmxqrlbed2pvi9",
+       "tipo": "lista",
+       "titulo": "Nessa aula gratuita você vai descobrir:",
+       "itens": [
+        "**Por que a sua barriga cresce mesmo comendo pouco**, e por que cortar comida não resolve.",
+        "**A lista completa dos cafés \"saudáveis\" que fazem a barriga crescer**, e o que tomar antes deles pra não precisar cortar nada.",
+        "**O hormônio que a canetinha copia** e que o seu corpo já fabrica de graça.",
+        "**A bebida de 30 segundos**, com 3 coisas que você tem em casa, que eu tomo antes de comer.",
+        "**Como as minhas alunas secam a barriga em 21 dias** sem cortar o pão."
+       ]
+      }
+     ]
+    }
+   ],
+   "_updatedAt": 1797463891957,
+   "tenant_id": "axcend-interno"
+  },
+  {
+   "id": "qzmxqrlbed2r7t0",
+   "slug": "cafes-saudaveis-branco",
+   "nome": "Cafés saudáveis · branco",
+   "projeto": "ELOISA 21 DIAS",
+   "ativo": false,
+   "dominio": "",
+   "criadoEm": "2026-12-16T23:31:31.957Z",
+   "tema": {
+    "cor": "#E10E1D",
+    "destaque": "#E10E1D",
+    "destaqueEstilo": "cor",
+    "fundo": "#FFFFFF",
+    "brilho": true,
+    "fonteTitulo": "Plus Jakarta Sans",
+    "fonteTexto": "Plus Jakarta Sans",
+    "raio": "suave",
+    "altura": 56,
+    "voltar": false,
+    "progresso": true,
+    "progressoEstilo": "partes",
+    "avatar": "",
+    "aviso": "Este teste é educativo e não é diagnóstico. Os resultados variam de pessoa para pessoa e dependem de alimentação, rotina e outros fatores. Não substitui a consulta com nutricionista ou médico. Este site não é afiliado, associado nem endossado pelo Facebook, Instagram, Meta Platforms, Google ou TikTok.",
+    "avisoTodas": true,
+    "empresa": ""
+   },
+   "perfis": [],
+   "pixels": {
+    "meta": "",
+    "tiktok": ""
+   },
+   "mapa": {
+    "funil": "",
+    "etapa": ""
+   },
+   "telas": [
+    {
+     "id": "tmxqrlbed3318d",
+     "nome": "Cafés",
+     "blocos": [
+      {
+       "id": "bmxqrlbed2sb1z",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbed2tfsa",
+       "tipo": "titulo",
+       "txt": "Quais desses cafés da manhã *\"saudáveis\"* fazem a sua barriga crescer?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed2u05f",
+       "tipo": "texto",
+       "txt": "Você consegue descobrir? **Toque em todos que você acha que fazem a barriga crescer.**",
+       "estilo": "normal",
+       "alinhar": "centro",
+       "quando": "antes"
+      },
+      {
+       "id": "bmxqrlbed2vc7k",
+       "tipo": "texto",
+       "txt": "**Olha a resposta:**",
+       "estilo": "normal",
+       "alinhar": "centro",
+       "quando": "depois"
+      },
+      {
+       "id": "bmxqrlbed32ka7",
+       "tipo": "opcoes",
+       "modo": "varias",
+       "layout": "cartoes",
+       "colunas": 3,
+       "marcador": "emoji",
+       "revelar": true,
+       "contador": true,
+       "ops": [
+        {
+         "id": "omxqrlbed2wxch",
+         "t": "Pão integral",
+         "emoji": "🍞",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        },
+        {
+         "id": "omxqrlbed2x9ji",
+         "t": "Tapioca",
+         "emoji": "🫓",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        },
+        {
+         "id": "omxqrlbed2y19s",
+         "t": "Iogurte com granola",
+         "emoji": "🥣",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        },
+        {
+         "id": "omxqrlbed2zet9",
+         "t": "Suco natural",
+         "emoji": "🧃",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        },
+        {
+         "id": "omxqrlbed307z5",
+         "t": "Fruta sozinha",
+         "emoji": "🍌",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        },
+        {
+         "id": "omxqrlbed31m7g",
+         "t": "Café com leite e pão",
+         "emoji": "🥛",
+         "perfil": "",
+         "peso": 1,
+         "pular": "",
+         "certa": true
+        }
+       ],
+       "botaoRevelar": "Revelar a resposta",
+       "botao": "Continuar",
+       "seloCerta": "Faz crescer",
+       "seloErrada": "",
+       "txtAcertou": "Você acertou",
+       "txtPassou": "Passou batido",
+       "txtErrou": "",
+       "resumo": "Todos os {certas} fazem, quando chegam sozinhos no estômago."
+      }
+     ]
+    },
+    {
+     "id": "tmxqrlbed3a7al",
+     "nome": "Toda semana?",
+     "blocos": [
+      {
+       "id": "bmxqrlbed342rf",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbed35q5m",
+       "tipo": "selo",
+       "txt": "Antes de continuar",
+       "estilo": "cor",
+       "icone": ""
+      },
+      {
+       "id": "bmxqrlbed36vf3",
+       "tipo": "titulo",
+       "txt": "Você come pelo menos *um desses 6* toda semana?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed37zmq",
+       "tipo": "texto",
+       "txt": "Seja sincera. Isso muda o que você precisa ver na aula.",
+       "estilo": "normal",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed3830n",
+       "tipo": "botao",
+       "txt": "Sim, como toda semana",
+       "acao": "proxima"
+      },
+      {
+       "id": "bmxqrlbed39ols",
+       "tipo": "botao",
+       "txt": "Quase nunca",
+       "acao": "proxima",
+       "estilo": "link"
+      }
+     ]
+    },
+    {
+     "id": "tmxqrlbed3ichr",
+     "nome": "Compromisso",
+     "blocos": [
+      {
+       "id": "bmxqrlbed3bez4",
+       "tipo": "selo",
+       "txt": "Teste rápido",
+       "estilo": "pilula",
+       "icone": "cadeado"
+      },
+      {
+       "id": "bmxqrlbed3ctoq",
+       "tipo": "selo",
+       "txt": "Última pergunta",
+       "estilo": "cor",
+       "icone": ""
+      },
+      {
+       "id": "bmxqrlbed3dovc",
+       "tipo": "titulo",
+       "txt": "Você se compromete a assistir essa aula *até o final* e me mandar uma opinião sincera depois?",
+       "tam": "g",
+       "alinhar": "centro"
+      },
+      {
+       "id": "bmxqrlbed3e9b3",
+       "tipo": "aviso",
+       "txt": "Esta aula está disponível gratuitamente **por tempo limitado**. Assista agora antes que o acesso seja encerrado.",
+       "estilo": "alerta"
+      },
+      {
+       "id": "bmxqrlbed3f9qq",
+       "tipo": "botao",
+       "txt": "Eu me comprometo",
+       "acao": "link",
+       "url": "https://eloisaruiz.com/aula",
+       "porPerfil": false
+      },
+      {
+       "id": "bmxqrlbed3g6w9",
+       "tipo": "botao",
+       "txt": "Vou só dar uma olhada rápida",
+       "acao": "link",
+       "url": "https://eloisaruiz.com/aula",
+       "porPerfil": false,
+       "estilo": "link"
+      },
+      {
+       "id": "bmxqrlbed3hvt0",
+       "tipo": "lista",
+       "titulo": "Nessa aula gratuita você vai descobrir:",
+       "itens": [
+        "**Por que a sua barriga cresce mesmo comendo pouco**, e por que cortar comida não resolve.",
+        "**A lista completa dos cafés \"saudáveis\" que fazem a barriga crescer**, e o que tomar antes deles pra não precisar cortar nada.",
+        "**O hormônio que a canetinha copia** e que o seu corpo já fabrica de graça.",
+        "**A bebida de 30 segundos**, com 3 coisas que você tem em casa, que eu tomo antes de comer.",
+        "**Como as minhas alunas secam a barriga em 21 dias** sem cortar o pão."
+       ]
+      }
+     ]
+    }
+   ],
+   "_updatedAt": 1797463891957,
+   "tenant_id": "axcend-interno"
+  }
+ ]
+}

@@ -24960,6 +24960,36 @@ const QUIZ_RESP_TETO = 12000, QUIZ_RESP_DIAS = 30, QUIZ_DIA_DIAS = 180;
 const QUIZ_IMG_DIR = path.join(DATA_DIR, 'quiz_img');
 try { if (!fs.existsSync(QUIZ_IMG_DIR)) fs.mkdirSync(QUIZ_IMG_DIR, { recursive: true }); } catch (e) {}
 
+// Quizzes que entram pelo servidor uma vez só (16/12/2026: os 2 quizzes da Eloísa, fundo vinho e
+// branco). O Thiago pediu pra subir no lugar dele e o Chrome do Claude estava sem sessão no app.
+// A marca fica no volume: apagar um deles depois (lixeira) não faz ele voltar no próximo deploy.
+function _sementeQuizzes(arquivo, marca) {
+  try {
+    const fMarca = path.join(DATA_DIR, marca);
+    if (fs.existsSync(fMarca)) return;
+    const sem = JSON.parse(fs.readFileSync(path.join(__dirname, 'sementes', arquivo), 'utf8'));
+    let foto = '';
+    if (sem.avatarJpg) {
+      const nome = 'qi' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex') + '.jpg';
+      fs.writeFileSync(path.join(QUIZ_IMG_DIR, nome), Buffer.from(sem.avatarJpg, 'base64'));
+      foto = BASE_PUBLICA + '/qi/' + nome;
+    }
+    const db = readDB();
+    const lista = Array.isArray(db.store[KEY_QUIZZES]) ? db.store[KEY_QUIZZES] : [];
+    const usados = new Set(lista.map(q => q && q.slug)), ids = new Set(lista.map(q => q && q.id));
+    const novos = (sem.quizzes || []).filter(q => q && !ids.has(q.id) && !usados.has(q.slug))
+      .map(q => Object.assign({}, q, { ativo: false, _updatedAt: Date.now(), tema: Object.assign({}, q.tema, { avatar: q.tema && q.tema.avatar ? q.tema.avatar : foto }) }));
+    if (novos.length) {
+      db.store[KEY_QUIZZES] = lista.concat(novos);
+      db.timestamps[KEY_QUIZZES] = now();
+      writeDB(db);
+    }
+    fs.writeFileSync(fMarca, new Date().toISOString());
+    console.log('[QUIZ] semente ' + arquivo + ': ' + novos.length + ' quiz(zes) em rascunho' + (novos.length ? ' (' + novos.map(q => q.slug).join(', ') + ')' : ''));
+  } catch (e) { console.error('[QUIZ] semente ' + arquivo + ' falhou:', e.message); }
+}
+if (SOU_TMX) _sementeQuizzes('quizzes-eloisa.json', '.semente-quizzes-eloisa');
+
 // readDB lê e parseia o banco inteiro. A página do quiz recebe tráfego pago:
 // ler o banco por visitante derrubaria o servidor num pico de campanha. Os
 // quizzes ficam num cache de 5s — editar no painel aparece em segundos.
