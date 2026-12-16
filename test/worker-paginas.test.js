@@ -152,6 +152,16 @@ test('links, quiz e pixel passam pro servidor, com o prefixo da empresa', async 
   } finally { global.fetch = antes; }
 });
 
+test('o desenho do quiz vem do servidor, sem o prefixo da empresa', async () => {
+  const antes = global.fetch, pedidos = [];
+  global.fetch = async (u, o) => { pedidos.push({ u, o }); return new Response('js', { status: 200 }); };
+  try {
+    const r = await abrir('/quiz-motor.js?v=abc');
+    assert.strictEqual(r.status, 200);
+    assert.deepStrictEqual(pedidos.map(p => p.u), ['https://origem.test/quiz-motor.js?v=abc']);
+  } finally { global.fetch = antes; }
+});
+
 test('gravar exige o segredo e o endereço do sistema', async () => {
   const adm = (h, cam, o) => W.default.fetch(new Request('https://' + h + '/_tmx-admin/' + cam, o), env);
   const cab = { Authorization: 'Bearer ' + SEGREDO };

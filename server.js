@@ -25038,7 +25038,27 @@ function _sementeNoAr(arquivo, marca, projeto) {
     console.log('[QUIZ] no ar (' + arquivo + '): ' + alvo.length + ' quiz(zes) · pixel do projeto ' + (px ? 'posto (…' + px.slice(-4) + ')' : 'não posto (' + pxs.length + ' pixel(s) no projeto)'));
   } catch (e) { console.error('[QUIZ] no ar ' + arquivo + ' falhou:', e.message); }
 }
-if (SOU_TMX) setImmediate(() => _sementeNoAr('quizzes-eloisa.json', '.semente-quizzes-eloisa-no-ar', 'ELOISA 21 DIAS'));
+// Passa os quizzes de uma semente pro domínio próprio (16/12/2026: quiz.eloisaruiz.online, No ar na hospedagem).
+// Quiz que alguém já pôs noutro domínio fica onde está.
+function _sementeDominio(arquivo, marca, dominio) {
+  try {
+    const fMarca = path.join(DATA_DIR, marca);
+    if (fs.existsSync(fMarca)) return;
+    const sem = JSON.parse(fs.readFileSync(path.join(__dirname, 'sementes', arquivo), 'utf8'));
+    const ids = new Set((sem.quizzes || []).map(q => q && q.id));
+    const db = readDB();
+    const lista = Array.isArray(db.store[KEY_QUIZZES]) ? db.store[KEY_QUIZZES] : [];
+    const alvo = lista.filter(q => q && ids.has(q.id) && !String(q.dominio || '').trim());
+    alvo.forEach(q => { q.dominio = dominio; q._updatedAt = Date.now(); });
+    if (alvo.length) { db.timestamps[KEY_QUIZZES] = now(); writeDB(db); }
+    fs.writeFileSync(fMarca, new Date().toISOString());
+    console.log('[QUIZ] domínio ' + dominio + ' em ' + alvo.length + ' quiz(zes) (' + arquivo + ')');
+  } catch (e) { console.error('[QUIZ] domínio ' + arquivo + ' falhou:', e.message); }
+}
+if (SOU_TMX) setImmediate(() => {
+  _sementeNoAr('quizzes-eloisa.json', '.semente-quizzes-eloisa-no-ar', 'ELOISA 21 DIAS');
+  _sementeDominio('quizzes-eloisa.json', '.semente-quizzes-eloisa-dominio', 'quiz.eloisaruiz.online');
+});
 
 // readDB lê e parseia o banco inteiro. A página do quiz recebe tráfego pago:
 // ler o banco por visitante derrubaria o servidor num pico de campanha. Os

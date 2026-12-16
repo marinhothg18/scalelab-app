@@ -213,6 +213,9 @@ async function atender(req, env) {
   // a página do quiz chama o servidor com o prefixo da empresa
   const semBase = cfg.base && caminho.startsWith(cfg.base + '/') ? caminho.slice(cfg.base.length) : caminho;
   if (ROTAS_DO_SISTEMA.test(semBase)) return repassar(req, url, cfg, semBase);
+  // o desenho do quiz (a página /q/ chama /quiz-motor.js) é um arquivo só pra todas as empresas: vem do servidor, sem o
+  // prefixo da empresa. Sem isso, o quiz no domínio do cliente abria em branco (16/12/2026).
+  if (semBase === '/quiz-motor.js') return repassar(req, url, { origem: cfg.origem }, semBase);
   if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Método não aceito.', { status: 405 });
   const t = cfg.testes && cfg.testes[caminho.replace(/^\/+|\/+$/g, '')];
   if (t) return servirTeste(req, env, host, cfg, t);
