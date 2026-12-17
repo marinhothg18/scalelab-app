@@ -367,6 +367,16 @@ Junto, o bloco `comentarios` ganhou `estilo:'whats'` (Aparência › Mensagem de
 o texto e `hora` com ✓✓, com a frase do `titulo` em cima e sem a contagem; no fundo claro vira o balão verde-claro
 (`qz-claro`). Foi como o HTML do quiz 3 da Eloísa mostrava a mensagem da aluna.
 
+### Pessoas únicas nos Resultados do quiz (17/12/2026)
+
+Pedido do Thiago: "tem que mostrar quantos que são únicos". Uma pessoa é um visitante (cookie `tmx_id` do navegador);
+o registro em `sl_quiz_resp` é por visitante por dia, então no mesmo dia ela já contava uma vez, mas em vários dias
+contava de novo. `_quizStats` agora junta os registros do mesmo visitante (`emPessoas`, quando o período cabe nos
+`QUIZ_RESP_DIAS` dias guardados): Abriram, as telas, Concluíram, Foram pra oferta, a escada, Compraram e a tabela
+por criativo contam pessoas; `aberturas` soma `r.nv` (cada evento `ver` é a página abrindo; registro de antes disso
+vale 1). Período mais velho volta pras contagens por dia ("contadas por dia"). A mesma pessoa em outro navegador
+(app do Instagram × Chrome) ou aba anônima tem outro cookie e conta como outra. `test/quiz-pessoas.test.js`.
+
 ### Regras de tráfego (10/11/2026)
 
 `regras-trafego.js` (servidor) + Análise de tráfego › aba ⚡ Regras, Projetos › Regras (só as do projeto; as regras antigas da Utmify ficam recolhidas embaixo) e o botão ⚡ na tabela Por Campanha. Só Dono e Gestor de Tráfego (`authMeta`). "Nestes itens, se estas condições baterem, faça isto, neste horário": pausar, ativar, mudar orçamento (% com teto/piso, só BRL e diário) ou só avisar.

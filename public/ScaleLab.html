@@ -51313,8 +51313,9 @@ function desenharResultados(d){
   // ── KPIs ──
   var tp = d.tempo || {};
   var h = '<div class="qp-kpis">' + [
-    ['Abriram', num(d.abriram), 'pelo link'],
-    ['Começaram', num(comecaram), '<b>' + pct(comecaram / d.abriram) + '</b> de quem abriu'],
+    // pessoas únicas (17/12/2026): quem abre de novo conta uma vez; as vezes que a página abriu ficam ao lado
+    ['Abriram', num(d.abriram), d.emPessoas ? 'pessoas únicas' + (d.aberturas > d.abriram ? ' · <b>' + num(d.aberturas) + '</b> aberturas' : '') : 'contadas por dia'],
+    ['Começaram', num(comecaram), '<b>' + pct(comecaram / d.abriram) + '</b> ' + (d.emPessoas ? 'das pessoas que abriram' : 'de quem abriu')],
     ['Concluíram', num(d.concluiram), '<b>' + pct(comecaram ? d.concluiram / comecaram : 0) + '</b> de quem começou'],
     ['Foram pra oferta', num(d.clicaram), '<b>' + pct(d.concluiram ? d.clicaram / d.concluiram : 0) + '</b> de quem concluiu'],
     ['Chegaram na VSL', temDetalhe ? num(n._vsl) : '—', temDetalhe && n._clique ? '<b>' + pct(n._vsl / n._clique) + '</b> de quem clicou' : 'sem detalhe no período'],
@@ -51374,7 +51375,7 @@ function desenharResultados(d){
     leituraEscada += '<p class="qp-sub" style="margin:10px 0 0">' + num(d.vslSemDetalhe) + ' pessoa(s) chegaram na VSL há mais de 7 dias: ' +
       'quanto assistiram já não está guardado, então ficam fora das etapas de atenção — não contam como quem saiu.</p>';
   }
-  h += cartao('O que aconteceu, etapa por etapa', 'do anúncio à venda', '<div class="qp-degraus">' + degraus + '</div>' + leituraEscada);
+  h += cartao('O que aconteceu, etapa por etapa', 'do anúncio à venda' + (d.emPessoas ? ' · em pessoas únicas' : ''), '<div class="qp-degraus">' + degraus + '</div>' + leituraEscada);
 
   // ── Onde se perde mais gente ──
   // A porcentagem aponta a tela mais "difícil"; a quantidade aponta onde está o

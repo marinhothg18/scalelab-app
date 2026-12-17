@@ -25172,6 +25172,7 @@ function _qzEvento(ev) {
   if (!_qzQuizzes().porId[q]) return false;          // evento de quiz que não existe não entra
   const d = _hojeBR(), k = q + '|' + v + '|' + d, ag = _qzAgregado(q, d);
   let r = _qzResp.get(k);
+  const novo = !r;
   if (!r) {
     const u = (ev.u && typeof ev.u === 'object') ? ev.u : {};
     r = { q, v, d, em: Date.now(), at: Date.now(), tel: [], r: {}, p: '', fim: 0, cl: 0, vd: '',
@@ -25182,6 +25183,9 @@ function _qzEvento(ev) {
     if (_qzResp.size > QUIZ_RESP_TETO * 1.5) _qzPodar();
   }
   r.at = Date.now();
+  // aberturas da página (17/12/2026): cada "ver" é a página carregando de novo. Registro de antes disso
+  // já tinha sido aberto uma vez, por isso começa em 1.
+  if (e === 'ver') r.nv = Math.min(999, (r.nv || (novo ? 0 : 1)) + 1);
   if (e === 'tela') {
     const t = String(ev.t || '').slice(0, 40);
     if (t && r.tel.indexOf(t) < 0 && r.tel.length < 80) { r.tel.push(t); ag.tel[t] = (ag.tel[t] || 0) + 1; }
@@ -25431,12 +25435,24 @@ function _quizStats(id, de, ate) {
     _qzResp.forEach(r => { if (r.q === id && noPeriodo(r.d)) regs.push(r); });
     const comprou = r => compra[r.v] || (r.vd ? compra[r.vd] : null) || null;
 
+    // Pessoas únicas (17/12/2026, pedido do Thiago): uma pessoa é um visitante (o cookie tmx_id do navegador).
+    // Quem abre de novo, no mesmo dia ou noutro, segue sendo uma pessoa; as vezes que a página abriu viram
+    // "aberturas". O detalhe por visitante só fica QUIZ_RESP_DIAS dias: período mais velho que isso volta
+    // pras contagens por dia (emPessoas: false).
+    const corteResp = new Date(Date.now() - QUIZ_RESP_DIAS * 86400000).toISOString().slice(0, 10);
+    const emPessoas = !!de && de >= corteResp;
+    const porVisitante = new Map();
+    regs.forEach(r => { const g = porVisitante.get(r.v); if (g) g.push(r); else porVisitante.set(r.v, [r]); });
+    const U = emPessoas ? Array.from(porVisitante.values()) : regs.map(r => [r]);
+    const algum = (l, f) => l.some(f);
+    const aberturas = emPessoas ? regs.reduce((s, r) => s + Math.max(1, Number(r.nv) || 0), 0) : tot.ab;
+
     let compraram = 0, receita = 0, ligados = 0;
+    U.forEach(l => { const c = l.map(comprou).find(Boolean); if (c) { compraram++; receita += c.valor; } });
     const porOp = {}, porPerfil = {};
     regs.forEach(r => {
       const c = comprou(r);
       if (r.vd) ligados++;
-      if (c) { compraram++; receita += c.valor; }
       Object.keys(r.r || {}).forEach(b => {
         const val = r.r[b];
         if (!Array.isArray(val)) return;
@@ -25453,7 +25469,8 @@ function _quizStats(id, de, ate) {
 
     const telas = [], opcoes = [], numeros = [];
     (q.telas || []).forEach((t, i) => {
-      telas.push({ id: t.id, nome: t.nome || ('Tela ' + (i + 1)), chegaram: tot.tel[t.id] || 0 });
+      telas.push({ id: t.id, nome: t.nome || ('Tela ' + (i + 1)),
+                   chegaram: emPessoas ? U.filter(l => algum(l, r => (r.tel || []).indexOf(t.id) >= 0)).length : (tot.tel[t.id] || 0) });
       (t.blocos || []).forEach(b => {
         if (b.tipo === 'opcoes') {
           const titulo = (t.blocos || []).filter(x => x.tipo === 'titulo').map(x => String(x.txt || '').replace(/\*/g, '')).pop() || t.nome;
@@ -25504,17 +25521,20 @@ function _quizStats(id, de, ate) {
     // ── a escada por etapas, toda tirada das MESMAS linhas ────────────────────
     // Misturar contagem agregada (180 dias) com linha por pessoa (30 dias) faria
     // uma etapa posterior ter mais gente que a anterior. Aqui e tudo de regs.
+    // Cada degrau conta unidades (pessoas, ou registros por dia sem o detalhe): a unidade passa se
+    // qualquer registro dela passou.
     const escada = [];
     (q.telas || []).forEach((t, i) => {
       escada.push({ id: t.id, nome: t.nome || ('Tela ' + (i + 1)), grupo: 'quiz',
-                    n: regs.filter(r => (r.tel || []).indexOf(t.id) >= 0).length });
+                    n: U.filter(l => algum(l, r => (r.tel || []).indexOf(t.id) >= 0)).length });
     });
-    const clicou   = regs.filter(r => r.cl);
-    const chegou   = clicou.filter(r => r.vd);
-    const comDado  = chegou.filter(r => naVsl(r));            // jornada ainda guardada
-    const um       = comDado.filter(r => naVsl(r).atencao >= 60);
-    const cinco    = comDado.filter(r => naVsl(r).atencao >= 300);
-    const checkout = comDado.filter(r => naVsl(r).checkout);
+    const vslDe    = l => l.filter(r => r.cl && r.vd).map(naVsl).filter(Boolean);
+    const clicou   = U.filter(l => algum(l, r => r.cl));
+    const chegou   = U.filter(l => algum(l, r => r.cl && r.vd));
+    const comDado  = chegou.filter(l => vslDe(l).length);     // jornada ainda guardada
+    const um       = comDado.filter(l => vslDe(l).some(v => v.atencao >= 60));
+    const cinco    = comDado.filter(l => vslDe(l).some(v => v.atencao >= 300));
+    const checkout = comDado.filter(l => vslDe(l).some(v => v.checkout));
     const vslSemDetalhe = chegou.length - comDado.length;
     escada.push({ id: '_clique',   nome: 'Clicou na oferta',   grupo: 'quiz', n: clicou.length });
     escada.push({ id: '_vsl',      nome: 'Chegou na VSL',      grupo: 'vsl',  n: chegou.length, dica: 'a página carregou e o pixel viu' });
@@ -25523,7 +25543,7 @@ function _quizStats(id, de, ate) {
     escada.push({ id: '_checkout', nome: 'Abriu o checkout',   grupo: 'vsl',  n: checkout.length });
     // venda nao e aninhada no checkout: se a deteccao do checkout falhar, uma
     // venda real sumiria da escada. Melhor aparecer fora de ordem que sumir.
-    escada.push({ id: '_compra',   nome: 'Comprou',            grupo: 'vsl',  n: regs.filter(r => comprou(r)).length });
+    escada.push({ id: '_compra',   nome: 'Comprou',            grupo: 'vsl',  n: compraram });
 
     // ── tempo no quiz ─────────────────────────────────────────────────────────
     // Mediana, nao media: quem deixa a aba aberta uma hora puxaria a media pra
@@ -25538,15 +25558,16 @@ function _quizStats(id, de, ate) {
     // ── por criativo ──────────────────────────────────────────────────────────
     const segunda = (q.telas || [])[1] ? q.telas[1].id : null;
     const porCri = {};
-    regs.forEach(r => {
-      const k = (r.u && r.u.ct) || '(sem criativo)';
-      const x = porCri[k] = porCri[k] || { criativo: k, fonte: (r.u && r.u.s) || '', abriram: 0, comecaram: 0, concluiram: 0, clicaram: 0, vsl: 0, compraram: 0 };
+    U.forEach(l => {
+      const r0 = l.reduce((a, r) => ((r.em || 0) < (a.em || 0) ? r : a), l[0]);   // o criativo de quando a pessoa chegou
+      const k = (r0.u && r0.u.ct) || '(sem criativo)';
+      const x = porCri[k] = porCri[k] || { criativo: k, fonte: (r0.u && r0.u.s) || '', abriram: 0, comecaram: 0, concluiram: 0, clicaram: 0, vsl: 0, compraram: 0 };
       x.abriram++;
-      if (segunda ? (r.tel || []).indexOf(segunda) >= 0 : (r.tel || []).length > 1) x.comecaram++;
-      if (r.fim) x.concluiram++;
-      if (r.cl) x.clicaram++;
-      if (r.cl && r.vd) x.vsl++;
-      if (comprou(r)) x.compraram++;
+      if (algum(l, r => segunda ? (r.tel || []).indexOf(segunda) >= 0 : (r.tel || []).length > 1)) x.comecaram++;
+      if (algum(l, r => r.fim)) x.concluiram++;
+      if (algum(l, r => r.cl)) x.clicaram++;
+      if (algum(l, r => r.cl && r.vd)) x.vsl++;
+      if (algum(l, r => comprou(r))) x.compraram++;
     });
     const criativos = Object.values(porCri).sort((a, b) => b.abriram - a.abriram).slice(0, 30);
 
@@ -25595,7 +25616,10 @@ function _quizStats(id, de, ate) {
     });
 
     return { ok: true, quiz: { id: q.id, nome: q.nome }, de, ate,
-      abriram: tot.ab, concluiram: tot.fim, clicaram: tot.cl, compraram, receita,
+      // emPessoas: abriram/concluiram/clicaram/telas/escada em pessoas únicas; aberturas = vezes que a página abriu
+      abriram: emPessoas ? U.length : tot.ab, aberturas, emPessoas,
+      concluiram: emPessoas ? U.filter(l => algum(l, r => r.fim)).length : tot.fim,
+      clicaram: emPessoas ? clicou.length : tot.cl, compraram, receita,
       telas, opcoes, numeros, perfis,
       escada, vslSemDetalhe, tempo, criativos, horas, pessoas,
       // quanto da conta de venda tem base: registros guardados e quantos já foram ligados a um id da VSL
