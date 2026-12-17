@@ -24974,11 +24974,21 @@ function _sementeQuizzes(arquivo, marca) {
       fs.writeFileSync(path.join(QUIZ_IMG_DIR, nome), Buffer.from(sem.avatarJpg, 'base64'));
       foto = BASE_PUBLICA + '/qi/' + nome;
     }
+    // fotos das opções: "img:<chave>" no quiz vira o endereço da foto guardada
+    const fotosSem = {};
+    Object.keys(sem.imagens || {}).forEach(k => {
+      const nome = 'qi' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex') + '.jpg';
+      fs.writeFileSync(path.join(QUIZ_IMG_DIR, nome), Buffer.from(sem.imagens[k], 'base64'));
+      fotosSem[k] = BASE_PUBLICA + '/qi/' + nome;
+    });
+    const comFotos = v => Array.isArray(v) ? v.map(comFotos)
+      : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, comFotos(x)]))
+      : typeof v === 'string' && /^img:\w+$/.test(v) && fotosSem[v.slice(4)] ? fotosSem[v.slice(4)] : v;
     const db = readDB();
     const lista = Array.isArray(db.store[KEY_QUIZZES]) ? db.store[KEY_QUIZZES] : [];
     const usados = new Set(lista.map(q => q && q.slug)), ids = new Set(lista.map(q => q && q.id));
     const novos = (sem.quizzes || []).filter(q => q && !ids.has(q.id) && !usados.has(q.slug))
-      .map(q => Object.assign({}, q, { ativo: false, _updatedAt: Date.now(), tema: Object.assign({}, q.tema, { avatar: q.tema && q.tema.avatar ? q.tema.avatar : foto }) }));
+      .map(q => Object.assign({}, comFotos(q), { ativo: false, _updatedAt: Date.now(), tema: Object.assign({}, q.tema, { avatar: q.tema && q.tema.avatar ? q.tema.avatar : foto }) }));
     if (novos.length) {
       db.store[KEY_QUIZZES] = lista.concat(novos);
       db.timestamps[KEY_QUIZZES] = now();
@@ -25058,6 +25068,9 @@ function _sementeDominio(arquivo, marca, dominio) {
 if (SOU_TMX) setImmediate(() => {
   _sementeNoAr('quizzes-eloisa.json', '.semente-quizzes-eloisa-no-ar', 'ELOISA 21 DIAS');
   _sementeDominio('quizzes-eloisa.json', '.semente-quizzes-eloisa-dominio', 'quiz.eloisaruiz.online');
+  // Quiz 3 da Eloísa (17/12/2026, "sobe esse pra mim"): tipo de barriga, já no domínio dela, no ar e com o pixel do projeto
+  _sementeQuizzes('quizzes-eloisa-3.json', '.semente-quiz-eloisa-3');
+  _sementeNoAr('quizzes-eloisa-3.json', '.semente-quiz-eloisa-3-no-ar', 'ELOISA 21 DIAS');
 });
 
 // readDB lê e parseia o banco inteiro. A página do quiz recebe tráfego pago:
