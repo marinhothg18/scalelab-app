@@ -25071,7 +25071,50 @@ if (SOU_TMX) setImmediate(() => {
   // Quiz 3 da Eloísa (17/12/2026, "sobe esse pra mim"): tipo de barriga, já no domínio dela, no ar e com o pixel do projeto
   _sementeQuizzes('quizzes-eloisa-3.json', '.semente-quiz-eloisa-3');
   _sementeNoAr('quizzes-eloisa-3.json', '.semente-quiz-eloisa-3-no-ar', 'ELOISA 21 DIAS');
+  // 17/12/2026: parada 30 segundos ou apertou voltar, vai pra aula (pedido do Thiago)
+  _sementeSaida('quizzes-eloisa.json', '.semente-quizzes-eloisa-saida', { tempo: 30, voltar: true });
+  _sementeSaida('quizzes-eloisa-3.json', '.semente-quiz-eloisa-3-saida', { tempo: 30, voltar: true });
+  // 17/12/2026: a mensagem da aluna no quiz 3 sai como balão de WhatsApp, igual ao HTML dele
+  _sementeComoWhats('quizzes-eloisa-3.json', '.semente-quiz-eloisa-3-whats');
 });
+// Comentários dos quizzes de uma semente viram balão de WhatsApp (estilo 'whats'). Bloco que já tem estilo fica como está.
+function _sementeComoWhats(arquivo, marca) {
+  try {
+    const fMarca = path.join(DATA_DIR, marca);
+    if (fs.existsSync(fMarca)) return;
+    const sem = JSON.parse(fs.readFileSync(path.join(__dirname, 'sementes', arquivo), 'utf8'));
+    const ids = new Set((sem.quizzes || []).map(q => q && q.id));
+    const db = readDB();
+    const lista = Array.isArray(db.store[KEY_QUIZZES]) ? db.store[KEY_QUIZZES] : [];
+    let n = 0;
+    lista.filter(q => q && ids.has(q.id)).forEach(q => {
+      let mexeu = false;
+      (q.telas || []).forEach(t => (t.blocos || []).forEach(b => {
+        if (b && b.tipo === 'comentarios' && !b.estilo) { b.estilo = 'whats'; mexeu = true; }
+      }));
+      if (mexeu) { q._updatedAt = Date.now(); n++; }
+    });
+    if (n) { db.timestamps[KEY_QUIZZES] = now(); writeDB(db); }
+    fs.writeFileSync(fMarca, new Date().toISOString());
+    console.log('[QUIZ] balão de WhatsApp (' + arquivo + ') em ' + n + ' quiz(zes)');
+  } catch (e) { console.error('[QUIZ] balão ' + arquivo + ' falhou:', e.message); }
+}
+// Liga a saída (parada demais ou voltar → link do botão final) nos quizzes de uma semente. Quem já mexeu nisso fica como está.
+function _sementeSaida(arquivo, marca, saida) {
+  try {
+    const fMarca = path.join(DATA_DIR, marca);
+    if (fs.existsSync(fMarca)) return;
+    const sem = JSON.parse(fs.readFileSync(path.join(__dirname, 'sementes', arquivo), 'utf8'));
+    const ids = new Set((sem.quizzes || []).map(q => q && q.id));
+    const db = readDB();
+    const lista = Array.isArray(db.store[KEY_QUIZZES]) ? db.store[KEY_QUIZZES] : [];
+    const alvo = lista.filter(q => q && ids.has(q.id) && !q.saida);
+    alvo.forEach(q => { q.saida = Object.assign({}, saida); q._updatedAt = Date.now(); });
+    if (alvo.length) { db.timestamps[KEY_QUIZZES] = now(); writeDB(db); }
+    fs.writeFileSync(fMarca, new Date().toISOString());
+    console.log('[QUIZ] saída (' + arquivo + ') ligada em ' + alvo.length + ' quiz(zes)');
+  } catch (e) { console.error('[QUIZ] saída ' + arquivo + ' falhou:', e.message); }
+}
 
 // readDB lê e parseia o banco inteiro. A página do quiz recebe tráfego pago:
 // ler o banco por visitante derrubaria o servidor num pico de campanha. Os
@@ -25307,7 +25350,7 @@ app.get('/q/:slug', (req, res) => {
       return res.redirect(302, dest + (qs ? (dest.includes('?') ? '&' : '?') + qs : ''));
     }
 
-    const publico = { id: q.id, slug: q.slug, nome: q.nome, tema: q.tema || {}, telas: q.telas || [], perfis: q.perfis || [] };
+    const publico = { id: q.id, slug: q.slug, nome: q.nome, tema: q.tema || {}, telas: q.telas || [], perfis: q.perfis || [], saida: q.saida || {} };
     const dados = JSON.stringify(publico).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
     const fundo = /^#[0-9a-f]{3,6}$/i.test(String((q.tema || {}).fundo || '')) ? q.tema.fundo : '#FFFFFF';
     const px = q.pixels || {};

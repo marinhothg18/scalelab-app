@@ -3102,6 +3102,7 @@ a.fn-btn{text-decoration:none;display:inline-block}
 .qp-op-edit.qp-solta-ativa{outline:2px dashed var(--qp-roxo);outline-offset:-2px;background:var(--qp-roxo-suave)}
 .qp-op-foto input,.qp-btn input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .qp-com-linha{display:grid;grid-template-columns:44px minmax(0,1fr) 28px;gap:8px;align-items:start}
+.qp-com-linha.qp-com-sem-foto{grid-template-columns:minmax(0,1fr) 28px}
 .qp-com-campos{display:flex;flex-direction:column;gap:6px;min-width:0}
 .qp-com-campos .qp-duplo{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .qp-com-campos .qp-entrada,.qp-com-campos .qp-area{padding:6px 9px;background:var(--qp-folha)}
@@ -51046,6 +51047,7 @@ function corDoTema(chave){
 var CANTOS_BLOCO = { imagem:1, botao:1, opcoes:1, campo:1 };   // o que tem canto arredondado pra mudar
 function coresDoBloco(b){
   var campos = (CORES_BLOCO[b.tipo] || []).filter(function(f){
+    if (b.tipo === 'comentarios' && b.estilo === 'whats') return false;   // o balão tem as cores do WhatsApp
     if (!f[3]) return true;
     if (b.tipo === 'grafico') return f[3] === (b.estilo === 'tema' ? 'tema' : 'gradiente');
     return f[3] === (b.estilo === 'tema' ? 'tema' : 'semaforo');
@@ -51088,17 +51090,22 @@ function corpoBloco(b, tela){
     case 'espaco': return campoNum('alt', 'Altura em pixels', b.alt);
     case 'selo':
       return campoTxt('txt', 'Texto (sai em maiúsculas)', b.txt) + '<div class="qp-linha-campos">' + seg('estilo', 'Estilo', { pilula:'Com moldura', cor:'Colorido', simples:'Simples' }, b.estilo) + seg('icone', 'Ícone', { '':'Nenhum', cadeado:'Cadeado' }, b.icone || '') + '</div>';
-    case 'comentarios':
-      return campoTxt('titulo', 'Frase ao lado da contagem', b.titulo) +
+    case 'comentarios': {
+      var wa = b.estilo === 'whats';
+      return seg('estilo', 'Aparência', { '':'Comentários', whats:'Mensagem de WhatsApp' }, wa ? 'whats' : '') +
+        campoTxt('titulo', wa ? 'Frase em cima (ex.: mensagem real de aluna)' : 'Frase ao lado da contagem', b.titulo) +
         '<div class="qp-ops">' + (b.coms || []).map(function(c, i){
-          return '<div class="qp-op-edit" data-com="' + i + '"><div class="qp-com-linha">' + fotoMini(c.foto, 'data-com-foto', 'Foto de quem comentou', true) +
+          return '<div class="qp-op-edit" data-com="' + i + '"><div class="qp-com-linha' + (wa ? ' qp-com-sem-foto' : '') + '">' + (wa ? '' : fotoMini(c.foto, 'data-com-foto', 'Foto de quem comentou', true)) +
             '<div class="qp-com-campos"><input class="qp-entrada" data-com-campo="nome" value="' + esc(c.nome) + '" placeholder="Nome" aria-label="Nome">' +
             '<textarea class="qp-area" rows="2" data-com-campo="txt" placeholder="O que a pessoa escreveu" aria-label="Comentário">' + esc(c.txt) + '</textarea>' +
-            '<div class="qp-duplo"><input class="qp-entrada" data-com-campo="tempo" value="' + esc(c.tempo) + '" placeholder="Quando (ex.: 2 sem)" aria-label="Quando">' +
-            '<input class="qp-entrada" data-com-campo="curtidas" inputmode="numeric" value="' + esc(c.curtidas) + '" placeholder="Curtidas (opcional)" aria-label="Curtidas"></div></div>' +
+            (wa ? '<div class="qp-duplo"><input class="qp-entrada" data-com-campo="tempo" value="' + esc(c.tempo) + '" placeholder="Ao lado do nome (ex.: aluna há 3 semanas)" aria-label="Ao lado do nome">' +
+              '<input class="qp-entrada" data-com-campo="hora" value="' + esc(c.hora || '') + '" placeholder="Hora (ex.: 14:32)" aria-label="Hora da mensagem"></div></div>'
+            : '<div class="qp-duplo"><input class="qp-entrada" data-com-campo="tempo" value="' + esc(c.tempo) + '" placeholder="Quando (ex.: 2 sem)" aria-label="Quando">' +
+              '<input class="qp-entrada" data-com-campo="curtidas" inputmode="numeric" value="' + esc(c.curtidas) + '" placeholder="Curtidas (opcional)" aria-label="Curtidas"></div></div>') +
             '<button class="qp-x" type="button" data-acao="com-tirar" aria-label="Excluir comentário">×</button></div></div>';
         }).join('') + '</div><button class="qp-btn qp-xs qp-fantasma" type="button" data-acao="com-add" style="margin-bottom:12px">+ Adicionar comentário</button>' +
         '<p class="qp-nota">Use <b>comentário de cliente de verdade</b>, com a autorização da pessoa. Comentário inventado é propaganda enganosa e a Meta reprova o anúncio. Sem nenhum preenchido, o bloco não aparece no ar.</p>';
+    }
     case 'botao': {
       var h = campoTxt('txt', 'Texto do botão', b.txt) + '<div class="qp-linha-campos">' + seg('acao', 'Ao tocar', { proxima:'Vai pra próxima tela', link:'Abre um link' }, b.acao) + seg('estilo', 'Aparência', { cheio:'Botão', link:'Só texto' }, b.estilo || 'cheio') + '</div>';
       if (b.acao === 'link'){
@@ -51596,6 +51603,7 @@ function pintarConfigurar(){
           (x.b.porPerfil ? 'um link por perfil (abaixo)' : (x.b.url ? '<code class="qp-destino-link">' + esc(x.b.url) + '</code>' : '<b style="color:var(--qp-critico)">⚠ Sem link: o botão não leva a lugar nenhum</b>')) + '</div>';
       }).join('') : '<p class="qp-nota">Nenhum botão abre link ainda. Em Montar, escolha “Abre um link” no botão da última tela.</p>') +
       '<button class="qp-btn qp-sm" type="button" data-qp="ir-botao">Editar no botão</button></div>' +
+    secaoSaida() +
     '<div class="qp-secao"><h3>Perfis</h3><span class="qp-sub">As respostas somam pontos pra um perfil; o que somar mais aparece em {perfil} e pode ir pra um link próprio.</span>' +
       '<div class="qp-perfis-edit">' + (QZ.perfis || []).map(function(p){
         return '<div class="qp-perfil-edit" data-perfil="' + esc(p.id) + '"><input class="qp-entrada" data-perfil-campo="nome" value="' + esc(p.nome) + '" aria-label="Nome do perfil">' +
@@ -51631,6 +51639,17 @@ function pintarConfigurar(){
       salvar(); atualizarCabecalho();
     });
   }
+}
+// Se a pessoa parar ou tentar sair (17/12/2026, pedido do Thiago): vai direto pro link do primeiro botão que abre link
+function secaoSaida(){
+  var sd = QZ.saida || {}, seg = Number(sd.tempo) > 0 ? Math.round(Number(sd.tempo)) : 0, prim = botoesDeLink()[0];
+  var destino = prim ? (prim.b.porPerfil ? 'o link do perfil da pessoa' : (prim.b.url ? '<code class="qp-destino-link">' + esc(prim.b.url) + '</code>' : '')) : '';
+  return '<div class="qp-secao"><h3>Se ela parar ou tentar sair</h3><span class="qp-sub">Em vez de perder a pessoa, manda direto pra ' + (destino ? destino : 'o link do botão final') + '.</span>' +
+    '<label class="qp-chave"><input type="checkbox" id="qp-cfg-saida-parada"' + (seg ? ' checked' : '') + '>Se ficar parada sem responder</label>' +
+    (seg ? '<div class="qp-campo"><label>Depois de quantos segundos parada<input class="qp-entrada" id="qp-cfg-saida-seg" type="number" min="10" max="600" step="5" inputmode="numeric" value="' + seg + '"></label></div>' : '') +
+    '<label class="qp-chave"><input type="checkbox" id="qp-cfg-saida-voltar"' + (sd.voltar ? ' checked' : '') + '>Se apertar voltar</label>' +
+    (!destino ? '<p class="qp-dica qp-erro">Nenhum botão abre link ainda: sem ele, isso não funciona.</p>' : '') +
+    '<p class="qp-dica">Qualquer toque ou rolagem conta como mexer e zera o tempo. O voltar só fica preso depois do primeiro toque (o Chrome não deixa antes) e não segura quem fecha o app ou a aba. Conta em Resultados como quem foi pra oferta.</p></div>';
 }
 async function alternarAr(){
   if (!QZ.ativo){
@@ -52075,6 +52094,9 @@ function ligarEventos(raiz){
         }).catch(function(){ aviso('Não consegui conferir se o link está livre. Tente de novo.'); el.value = QZ.slug; });
       return;
     }
+    if (el.id === 'qp-cfg-saida-parada'){ QZ.saida = Object.assign({}, QZ.saida, { tempo: el.checked ? 30 : 0 }); salvar(); pintarConfigurar(); return; }
+    if (el.id === 'qp-cfg-saida-seg'){ var sg = Math.max(10, Math.min(600, Math.round(Number(el.value) || 30))); el.value = sg; QZ.saida = Object.assign({}, QZ.saida, { tempo: sg }); salvar(); return; }
+    if (el.id === 'qp-cfg-saida-voltar'){ QZ.saida = Object.assign({}, QZ.saida, { voltar: el.checked }); salvar(); return; }
     if (el.id === 'qp-cfg-funil'){ QZ.mapa = { funil:el.value, etapa:'' }; salvar(); pintarConfigurar(); return; }
     if (el.id === 'qp-cfg-etapa'){ QZ.mapa = QZ.mapa || {}; QZ.mapa.etapa = el.value; salvar(); return; }
     if (el.dataset.temaSel){ QZ.tema[el.dataset.temaSel] = el.value; salvar(); atualizarPrevia(); return; }

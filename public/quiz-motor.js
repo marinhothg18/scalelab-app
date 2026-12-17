@@ -135,6 +135,18 @@ var CSS = [
 '.qz-com p{margin:0;font-size:14px;line-height:1.45;color:var(--q-tinta);overflow-wrap:anywhere}',
 '.qz-com small{display:block;margin-top:4px;font-size:12px;color:var(--q-apoio)}',
 '.qz-coms-vazio{margin:0;font-size:13px;color:var(--q-apoio);text-align:center}',
+// comentário com cara de mensagem de WhatsApp (17/12/2026, quiz 3 da Eloísa): balão verde, nome em azul, hora e ✓✓
+'.qz-wa{width:100%;max-width:340px;align-self:center;margin:8px auto 0;display:flex;flex-direction:column;gap:10px}',
+'.qz-wa-tit{margin:0;text-align:center;text-transform:uppercase;font-size:11px;font-weight:800;letter-spacing:.14em;color:var(--q-apoio)}',
+'.qz-wa-bolha{background:#0f3d34;border:1px solid #1f5a4d;border-radius:12px;border-top-left-radius:4px;padding:10px 12px 8px;font-size:14px;line-height:1.45;color:#e9f3f0;box-shadow:0 6px 20px -8px #000;text-align:left}',
+'.qz-wa-bolha b{display:block;color:#53bdeb;font-size:13px;font-weight:700;margin-bottom:4px}',
+'.qz-wa-bolha p{margin:0;white-space:pre-line;overflow-wrap:anywhere}',
+'.qz-wa-hora{display:block;text-align:right;font-size:11px;color:#8fb3aa;margin-top:4px}',
+'.qz-wa-hora i{font-style:normal;color:#53bdeb;letter-spacing:-.12em;margin-left:4px}',
+'.qz-claro .qz-wa-bolha{background:#d9fdd3;border-color:#c4ecbd;color:#111b21;box-shadow:0 4px 14px -8px rgba(0,0,0,.35)}',
+'.qz-claro .qz-wa-bolha b{color:#027eb5}',
+'.qz-claro .qz-wa-hora{color:#667781}',
+'.qz-claro .qz-wa-hora i{color:#2a9fd8}',
 /* Revelar a resposta: a pessoa marca, toca em revelar e cada opção mostra se era certa */
 '.qz-conta{margin:-2px 0 0;text-align:center;font-size:13px;color:var(--q-apoio)}',
 '.qz-conta b{color:var(--q-cor);font-weight:800}',
@@ -342,6 +354,7 @@ function montar(raiz, quiz, op){
     s.setProperty('--q-tinta', escuro ? '#F3F5FB' : '#0B1020');
     s.setProperty('--q-apoio', escuro ? (t.brilho ? '#C8C5C8' : '#A9B0C6') : '#5B6178');
     raiz.classList.toggle('qz-brilho', !!t.brilho);
+    raiz.classList.toggle('qz-claro', !escuro);
     raiz.classList.toggle('qz-destaque-cor', t.destaqueEstilo === 'cor');
     s.setProperty('--q-linha', escuro ? 'rgba(255,255,255,.14)' : '#DCE1EC');
     s.setProperty('--q-suave', escuro ? 'rgba(255,255,255,.06)' : '#F2F4F9');
@@ -490,6 +503,13 @@ function montar(raiz, quiz, op){
       case 'comentarios': {
         var cs = (b.coms || []).filter(function(c){ return c && String(c.nome || '').trim() && String(c.txt || '').trim(); });
         if (!cs.length) return vivo ? '' : '<div class="qz-coms"><p class="qz-coms-vazio">Os comentários aparecem aqui. Sem nenhum, o bloco não sai no ar.</p></div>';
+        if (b.estilo === 'whats'){
+          return '<div class="qz-wa">' + (String(b.titulo || '').trim() ? '<p class="qz-wa-tit">' + esc(b.titulo) + '</p>' : '') +
+            cs.map(function(c){
+              return '<div class="qz-wa-bolha"><b>' + esc(c.nome) + (String(c.tempo || '').trim() ? ' · ' + esc(c.tempo) : '') + '</b><p>' + esc(c.txt) + '</p>' +
+                '<span class="qz-wa-hora">' + esc(String(c.hora || '').trim()) + '<i aria-hidden="true">✓✓</i></span></div>';
+            }).join('') + '</div>';
+        }
         return '<div class="qz-coms"><div class="qz-coms-cab">' + SVG_BALAO + '<span><b>' + cs.length + (cs.length === 1 ? ' comentário' : ' comentários') + '</b>' + (b.titulo ? ' · ' + esc(b.titulo) : '') + '</span></div>' +
           cs.map(function(c){
             var pe = [c.tempo, Number(c.curtidas) > 0 ? num(c.curtidas) + (Number(c.curtidas) === 1 ? ' curtida' : ' curtidas') : ''].filter(Boolean).join(' · ');
@@ -698,6 +718,7 @@ function montar(raiz, quiz, op){
       var url = urlDestino(b), p = perfilCalculado();
       if (!vivo){ if (typeof op.aoLink === 'function') op.aoLink(url, { perfil: p, bloco: b }); return; }
       if (!url) return;   // sem link configurado: no ar não há pra onde ir
+      saiu = true; clearTimeout(tSaida);   // já está indo: o tempo parado não manda de novo
       emitir('clique', { t: tela.id, b: b.id, p: p ? p.id : '' });
       setTimeout(function(){ doc.defaultView.location.href = url; }, 80);
     }
@@ -719,6 +740,52 @@ function montar(raiz, quiz, op){
   raiz.addEventListener('input', aoDigitar);
   raiz.addEventListener('keydown', aoTeclar);
 
+  // Saída (17/12/2026, pedido do Thiago): no ar, quem fica parada tempo demais ou aperta voltar vai direto pro link
+  // do primeiro botão que abre link (a aula), como se tivesse tocado nele. quiz.saida = { tempo: segundos (0 = não), voltar }.
+  var win = doc.defaultView, saida = (quiz && quiz.saida) || {}, saiu = false, tSaida = 0, voltarPreso = false;
+  var segSaida = Number(saida.tempo) > 0 ? Math.max(10, Math.min(600, Math.round(Number(saida.tempo)))) : 0;
+  function botaoDeSaida(){
+    var achou = null;
+    telas().forEach(function(t){ (t.blocos || []).forEach(function(b){
+      if (!achou && b.tipo === 'botao' && b.acao === 'link' && (b.porPerfil || String(b.url || '').trim())) achou = b;
+    }); });
+    return achou;
+  }
+  function sair(porque){
+    if (saiu || destruido || !win) return;
+    var b = botaoDeSaida(), url = b ? urlDestino(b) : '';
+    if (!url) return;
+    saiu = true; clearTimeout(tSaida);
+    var p = perfilCalculado(), t = telas()[st.i];
+    emitir('clique', { t: t ? t.id : '', b: b.id, p: p ? p.id : '', s: porque });
+    // replace: voltar da aula não cai de novo no quiz parado
+    setTimeout(function(){ win.location.replace(url); }, 80);
+  }
+  function armarSaida(){
+    if (!segSaida || saiu || destruido) return;
+    clearTimeout(tSaida);
+    tSaida = setTimeout(function(){ sair('tempo'); }, segSaida * 1000);
+  }
+  // O Chrome pula, no voltar, a entrada de histórico criada sem toque da pessoa: por isso a trava nasce num toque
+  // que conta como interação (no celular o pointerdown e o touchstart ainda não contam; o pointerup, o touchend e o click sim)
+  function prenderVoltar(){
+    if (voltarPreso || !saida.voltar || !win || !win.history || typeof win.history.pushState !== 'function') return;
+    var ua = win.navigator && win.navigator.userActivation;
+    if (ua && !ua.isActive) return;
+    voltarPreso = true;
+    try { win.history.pushState({ qzSaida: 1 }, '', win.location.href); } catch (e) {}
+  }
+  var EV_MEXER = ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'keydown', 'click'];
+  function aoMexer(){ armarSaida(); prenderVoltar(); }
+  function aoVoltarNavegador(){ if (voltarPreso) sair('voltar'); }
+  var ligouSaida = vivo && win && typeof win.addEventListener === 'function' && (segSaida || saida.voltar) && botaoDeSaida();
+  if (ligouSaida){
+    EV_MEXER.forEach(function(ev){ win.addEventListener(ev, aoMexer, { passive: true }); });
+    win.addEventListener('scroll', armarSaida, { passive: true });
+    win.addEventListener('popstate', aoVoltarNavegador);
+    armarSaida();
+  }
+
   emitir('ver', {});
   pintar(false);
 
@@ -730,7 +797,11 @@ function montar(raiz, quiz, op){
     perfil: perfilCalculado,
     urlDestino: urlDestino,
     destruir: function(){
-      destruido = true; limparTimers(); clearInterval(tick);
+      destruido = true; limparTimers(); clearInterval(tick); clearTimeout(tSaida);
+      if (ligouSaida){
+        EV_MEXER.forEach(function(ev){ win.removeEventListener(ev, aoMexer); });
+        win.removeEventListener('scroll', armarSaida); win.removeEventListener('popstate', aoVoltarNavegador);
+      }
       raiz.removeEventListener('click', aoClicar); raiz.removeEventListener('input', aoDigitar); raiz.removeEventListener('keydown', aoTeclar);
     }
   };

@@ -58,6 +58,16 @@ test('comentário: só sai no ar com nome e texto, e o que foi digitado não vir
   const r = desenhar(quiz([bloco([{ nome: 'Ana', txt: '<b>oi</b>', curtidas: '1', tempo: '2 sem' }])])).corpo;
   assert.match(r, /1 comentário</); assert.match(r, /&lt;b&gt;oi/); assert.match(r, /2 sem · 1 curtida</);
 });
+test('comentário como mensagem de WhatsApp: balão com nome · tempo, texto e hora com ✓✓, sem a contagem', () => {
+  const b = { id: 'k', tipo: 'comentarios', estilo: 'whats', titulo: 'mensagem real de aluna',
+    coms: [{ nome: 'Natalia', tempo: 'aluna há 3 semanas', hora: '14:32', txt: '<i>kkk</i>' }] };
+  const r = desenhar(quiz([[b]])).corpo;
+  assert.match(r, /class="qz-wa-tit">mensagem real de aluna</);
+  assert.match(r, /<b>Natalia · aluna há 3 semanas<\/b><p>&lt;i&gt;kkk/);
+  assert.match(r, /qz-wa-hora">14:32<i aria-hidden="true">✓✓/);
+  assert.doesNotMatch(r, /comentário</);
+  assert.doesNotMatch(desenhar(quiz([[Object.assign({}, b, { coms: [{ nome: 'Ana', txt: '' }] })]])).corpo, /qz-wa/, 'sem texto não sai no ar');
+});
 test('quiz antigo continua igual: barra inteira, sem foto no topo, sem brilho e com o marcador dele', () => {
   const r = desenhar(quiz([[fotos({ layout: 'grade', marcador: 'letra' }), { id: 'p', tipo: 'botao', txt: 'Ir', acao: 'proxima' }], [texto]]));
   assert.match(r.topo, /qz-progresso/); assert.doesNotMatch(r.topo, /qz-partes|qz-avatar/);

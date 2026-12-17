@@ -353,6 +353,20 @@ Pela página de referência que o Thiago mandou (teste rápido antes da aula). T
 - Modelo "Começar pelo teste rápido" (`modeloTeste`), com textos de exemplo e sem data falsa de prazo. `test/quiz-revelar.test.js`.
 - Bloco `resultado` (Cartão de resultado, 16/12/2026, quiz da barriga da Eloísa): número grande, legenda, selo colorido e texto. `{marcadas}` e `{opcoes}` valem em qualquer texto: quanto a pessoa marcou na última pergunta de várias até aquela tela e quantas opções ela tinha ("5 de 8"). Entraram junto a fonte Plus Jakarta Sans e o fundo Vinho escuro (`#160C0D`); o brilho no fundo branco vira o rosado suave do HTML claro.
 
+### Saída do quiz (17/12/2026)
+
+Pedido do Thiago: "se ela demorar muito a responder, já vai para aula… ou se ela pedir para sair". Em Configurar ›
+"Se ela parar ou tentar sair", o quiz guarda `saida: { tempo, voltar }` (tempo em segundos, 10 a 600; 0 desliga).
+No ar (`modo:'vivo'`), o `quiz-motor.js` manda pro link do primeiro botão que abre link, com as UTMs, quando a pessoa
+fica `tempo` segundos sem tocar nem rolar, ou quando aperta voltar. A trava do voltar (`pushState`) só nasce num toque que
+conta como interação (`navigator.userActivation`), senão o Chrome pula a entrada; não segura quem fecha a aba ou o app.
+Vai com `location.replace` e conta em Resultados como clique (`s:'tempo'|'voltar'` no evento). A página pública só
+leva o campo porque `/q/:slug` inclui `saida` no `publico`. `test/quiz-saida.test.js`.
+
+Junto, o bloco `comentarios` ganhou `estilo:'whats'` (Aparência › Mensagem de WhatsApp): balão verde com "nome · tempo",
+o texto e `hora` com ✓✓, com a frase do `titulo` em cima e sem a contagem; no fundo claro vira o balão verde-claro
+(`qz-claro`). Foi como o HTML do quiz 3 da Eloísa mostrava a mensagem da aluna.
+
 ### Regras de tráfego (10/11/2026)
 
 `regras-trafego.js` (servidor) + Análise de tráfego › aba ⚡ Regras, Projetos › Regras (só as do projeto; as regras antigas da Utmify ficam recolhidas embaixo) e o botão ⚡ na tabela Por Campanha. Só Dono e Gestor de Tráfego (`authMeta`). "Nestes itens, se estas condições baterem, faça isto, neste horário": pausar, ativar, mudar orçamento (% com teto/piso, só BRL e diário) ou só avisar.
