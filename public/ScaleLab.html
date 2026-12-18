@@ -7837,6 +7837,7 @@ body.light-mode #spy-previa{--sp-roxo:#7C3AED;--sp-verde:#16A34A}
             <option value="">Selecionar cargo</option>
             <option value="Diretoria">Dono (vê tudo)</option>
             <option value="Sócio">Sócio (escolha os projetos abaixo)</option>
+            <option value="Gestor de Projeto">Gestor de Projeto (Demandas, Criativos, Rituais, Arquivos, Tráfego, Análise e Projetos, de todos os projetos)</option>
             <option value="Gestor de Tráfego">Gestor de Tráfego (Demandas, Criativos, Rituais, Arquivos, Tráfego, Análise e Projetos)</option>
             <option value="Copy">Copy (Demandas, Criativos, Rituais, Arquivos e Projetos)</option>
             <option value="Editor">Editor (Demandas, Criativos, Arquivos e os Rituais em que estiver)</option>
@@ -9306,6 +9307,8 @@ var PAGINAS_DIRETORIA = ['gestao','protocolo','configuracoes','financeiro'];
 // Acessos por cargo (decisão do Thiago em 07/11/2026). Diretoria aparece como "Dono" na tela.
 // - Dono: tudo. Sócio: tudo menos Financeiro e Configurações (vê Gestão e RH).
 // - Gestor de Tráfego: Demandas, Criativos, Rituais, Arquivos por projeto, Tráfego, Análise de tráfego e Projetos.
+// - Gestor de Projeto (18/12/2026): as mesmas páginas, e vê e toca o trabalho de todo mundo em todos os projetos
+//   (_ehGestor): todas as demandas e rituais, valores e clientes. Não mexe na Meta nem recebe o aviso de venda.
 // - Copy: Demandas, Criativos, Rituais, Arquivos por projeto e Projetos.
 // - Editor: Demandas, Criativos, Arquivos por projeto e Rituais só se estiver em algum ritual.
 // - Todos: Dashboard, Chat, Ad Library e Notificações. Meu Protocolo: só a conta do Thiago, só na TMX.
@@ -9351,7 +9354,7 @@ function _podeVerPagina(id, u){
   if(c === 'Sócio') return true;
   if(id === 'gestao') return false;
   var trafego = id === 'metricas' || id === 'adsmetrics';
-  if(c === 'Gestor de Tráfego') return true;
+  if(c === 'Gestor de Tráfego' || c === 'Gestor de Projeto') return true;
   if(c === 'Copy') return !trafego;
   if(c === 'Editor') return !trafego && id !== 'funis' && (id !== 'rituais' || _estaEmAlgumRitual(u));
   if(c === 'Infra') return ['criativos','rituais','metricas','adsmetrics','adlibrary'].indexOf(id) < 0;
@@ -15695,7 +15698,7 @@ function _rhImportarUsuarios(){
   usuarios.forEach(function(u){
     if(_rhDoUsuario(u, colabs)) return; // já existe no RH (pelo id do usuário ou pelo e-mail)
     // Mapeia cargo do sistema pra área de RH
-    var areaMap = { 'Diretoria':'Gestão', 'Copy':'Copy', 'Editor':'Edição', 'Gestor de Tráfego':'Tráfego', 'Infra':'Infra', 'Spy':'Spy', 'Designer':'Designer' };
+    var areaMap = { 'Diretoria':'Gestão', 'Gestor de Projeto':'Gestão', 'Copy':'Copy', 'Editor':'Edição', 'Gestor de Tráfego':'Tráfego', 'Infra':'Infra', 'Spy':'Spy', 'Designer':'Designer' };
     var area = areaMap[u.cargo] || 'Outros';
     colabs.push({
       id: 'colab-u-' + u.id,  // id fixo pela pessoa (ver _rhNovoDoUsuario)
@@ -21956,6 +21959,7 @@ function arqPodeEditar(setorId){
   if(!c) return false;
   if(c === 'Diretoria') return true;                 // Diretoria mexe em tudo
   if(!setorId) return false;                          // criar ÁREA nova: só Diretoria
+  if(c === 'Gestor de Projeto') return true;          // organiza as pastas de todas as áreas
   return (ARQ_SETOR_CARGOS[setorId] || []).indexOf(c) >= 0;
 }
 
@@ -24528,7 +24532,7 @@ function _usuarioDoRh(c, us){
   var e = String(c.email || '').trim().toLowerCase();
   return us.filter(function(u){ return u && u.ativo !== false && (u.id === c._usuarioId || (e && String(u.email || '').trim().toLowerCase() === e)); })[0] || null;
 }
-var _RH_AREA_DO_CARGO = { 'Diretoria':'Gestão', 'Sócio':'Gestão', 'Copy':'Copy', 'Editor':'Edição', 'Gestor de Tráfego':'Tráfego', 'Infra':'Infra', 'Spy':'Spy', 'Designer':'Designer' };
+var _RH_AREA_DO_CARGO = { 'Diretoria':'Gestão', 'Sócio':'Gestão', 'Gestor de Projeto':'Gestão', 'Copy':'Copy', 'Editor':'Edição', 'Gestor de Tráfego':'Tráfego', 'Infra':'Infra', 'Spy':'Spy', 'Designer':'Designer' };
 function _rhNovoDoUsuario(u){
   // id fixo pela pessoa: dois aparelhos (ou duas telas abrindo juntas) criando ao mesmo tempo
   // geram o mesmo id, e o servidor junta num só (foi assim que Pedro, Rodrigo e wanderson dobraram em 07/11)
@@ -24957,7 +24961,7 @@ function _criarNotifAprovacao(t){
 }
 
 function taskAprovar(id){
-  if(!_ehGestor()){ notif('Só a Diretoria ou um sócio aprova.'); return; }
+  if(!_ehGestor()){ notif('Só o Dono, um sócio ou o gestor de projeto aprova.'); return; }
   var t = tasks.find(function(x){ return x.id === id; });
   if(!t) return;
   t.aprovacao = 'aprovada';
@@ -25058,7 +25062,7 @@ function taskBulkUpdateBar(){
   if(counter) counter.textContent = _taskBulkSel.size;
 }
 async function taskAprovarLote(){
-  if(!_ehGestor()){ notif('Só a Diretoria ou um sócio aprova.'); return; }
+  if(!_ehGestor()){ notif('Só o Dono, um sócio ou o gestor de projeto aprova.'); return; }
   if(!_taskBulkSel.size) return;
   if(!(await tmxConfirmar('Aprovar '+_taskBulkSel.size+' demanda(s)?'))) return;
   var n = 0;
@@ -25085,7 +25089,7 @@ async function taskAprovarLote(){
 }
 
 function taskReprovar(id){
-  if(!_ehGestor()){ notif('Só a Diretoria ou um sócio reprova.'); return; }
+  if(!_ehGestor()){ notif('Só o Dono, um sócio ou o gestor de projeto reprova.'); return; }
   var t = tasks.find(function(x){ return x.id === id; });
   if(!t) return;
   // Modal simples
@@ -25390,7 +25394,7 @@ function renderUsuarios(){
   const rhColabs = (typeof _rhGetColabs === 'function') ? _rhGetColabs() : [];
   const el = document.getElementById('usuarios-list');
   if(!el) return;
-  const cargoCor = { 'Diretoria':'#15803D', 'Sócio':'#E5484D', 'Copy':'#2563EB', 'Editor':'#C026D3', 'Gestor de Tráfego':'#EA580C', 'Infra':'#050A18', 'Spy':'#0D9488' };
+  const cargoCor = { 'Diretoria':'#15803D', 'Sócio':'#E5484D', 'Gestor de Projeto':'#4F46E5', 'Copy':'#2563EB', 'Editor':'#C026D3', 'Gestor de Tráfego':'#EA580C', 'Infra':'#050A18', 'Spy':'#0D9488' };
   const esc = (typeof _cfgEsc === 'function') ? _cfgEsc : function(t){ return String(t == null ? '' : t); };
   if(!lista.length){ el.innerHTML='<div style="text-align:center;padding:40px;color:var(--text2);">Nenhum membro cadastrado.</div>'; return; }
   el.innerHTML = '<table class="eq-tab"><thead><tr><th>Pessoa</th><th>Cargo</th><th>WhatsApp</th><th>RH</th><th>Status</th><th></th></tr></thead><tbody>'+
@@ -30808,11 +30812,12 @@ function renderCompGestores(){
 
 // ── LOGIN / AUTENTICAÇÃO ──
 // ── SISTEMA DE USUÁRIOS E CARGOS ──
-const CARGOS = ['Diretoria','Sócio','Copy','Editor','Gestor de Tráfego','Infra','Spy'];
+const CARGOS = ['Diretoria','Sócio','Gestor de Projeto','Copy','Editor','Gestor de Tráfego','Infra','Spy'];
 // Sócio: vê e opera o negócio como a Diretoria (demandas, funis com valores,
 // testes, criativos, arquivos), mas sem Gestão, Meu Protocolo e Configurações
-// (PAGINAS_DIRETORIA) e sem excluir nada. É o "gestor" das checagens.
-function _ehGestor(u){ u = u || currentUser; return !!(u && (u.cargo === 'Diretoria' || u.cargo === 'Sócio')); }
+// (PAGINAS_DIRETORIA) e sem excluir nada. É o "gestor" das checagens, junto com
+// o Gestor de Projeto, que também não entra em Gestão. No servidor: CARGOS_NEGOCIO.
+function _ehGestor(u){ u = u || currentUser; return !!(u && (u.cargo === 'Diretoria' || u.cargo === 'Sócio' || u.cargo === 'Gestor de Projeto')); }
 
 function getUsuarios(){
   const def = [
@@ -30832,8 +30837,8 @@ let currentUser = null; // { id, nome, email, cargo, ativo }
 
 function getCargoPermissions(cargo){
   // isDiretoria aqui é a visão de gestor das Demandas (ver todas, editar,
-  // aprovar): vale pro Sócio também. Excluir e Configurações, só Diretoria.
-  const gestor = cargo==='Diretoria' || cargo==='Sócio';
+  // aprovar): vale pro Sócio e pro Gestor de Projeto também. Excluir e Configurações, só Diretoria.
+  const gestor = _ehGestor({ cargo: cargo });
   const p = {
     isDiretoria: gestor,
     canCreate: gestor,
@@ -31076,8 +31081,8 @@ function _applyNavPermissions(cargo){
   // Demandas: Arquivados sidebar e botão Lixeira — apenas Diretoria
   setDisp('arquivados-section', isDir);
   setDisp('btn-lixeira-tasks', isDir);
-  // Novo Ritual: Diretoria e Sócio
-  setDisp('btn-novo-ritual', isDir || isSocio);
+  // Novo Ritual: Diretoria, Sócio e Gestor de Projeto
+  setDisp('btn-novo-ritual', _ehGestor(u));
   // Arquivados por último: o que está arquivado some pra todo mundo, mesmo Diretoria
   try{ _aplicarModulosArquivados(); }catch(e){}
 }
@@ -34502,7 +34507,7 @@ function fnCabecalho(){
 // ── LINKS E CANAIS ──
 // ══════════════════════════════════════════════════════
 var lcTemp = 'frio', lcDados = null, lcCanais = null, lcEditando = false;
-// vê valores em R$ nos Funis: Diretoria e Sócio (o servidor confere o mesmo)
+// vê valores em R$ nos Funis: Diretoria, Sócio e Gestor de Projeto (o servidor confere o mesmo)
 // ── LINKS RASTREADOS (direct, WhatsApp, e-mail) ──
 // O link que o servidor registra sozinho: onde não dá pra pôr o pixel. Indo
 // direto pro checkout, ele leva o código da pessoa e a venda volta ligada a ela.

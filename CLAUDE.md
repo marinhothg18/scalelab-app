@@ -260,6 +260,9 @@ Stored on `sl_usuarios[].cargo`. Known values: `Diretoria`, `Gestor de Tráfego`
 - `Diretoria` aparece como **Dono** na tela (`_nomeCargo`; por dentro continua `Diretoria`): vê tudo.
 - `Sócio`: tudo menos Financeiro e Configurações; vê Gestão e RH (lê e grava as chaves `sl_rh_*` e `sl_candidatos`).
 - `Gestor de Tráfego`: Demandas, Criativos, Rituais, Arquivos por projeto, Tráfego, Análise de tráfego e Projetos.
+- `Gestor de Projeto` (18/12/2026): as mesmas páginas do Gestor de Tráfego, de todos os projetos, e conta como gestor (`_ehGestor` no
+  app, `CARGOS_NEGOCIO` no servidor, junto com Dono e Sócio): vê, cria e aprova todas as demandas e rituais, vê valores e contato de
+  cliente em Projetos. Não vê Gestão, RH, Financeiro nem Configurações, não mexe na Meta (`authMeta`) e não recebe aviso de venda.
 - `Copy`: Demandas, Criativos, Rituais, Arquivos por projeto e Projetos.
 - `Editor`: Demandas, Criativos, Arquivos por projeto, e Rituais só se estiver em algum ritual.
 - Todos: Dashboard, Chat, Ad Library e Notificações. Rituais de quem não é gestor mostram só aqueles em que a pessoa participa.

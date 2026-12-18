@@ -5226,7 +5226,7 @@ function _avisarVenda(venda, db) {
     let projetos = null;   // só procura o projeto da venda se tiver aparelho de sócio por projeto
     const aparelhos = _pushAparelhos(db).filter(a => {
       const u = usuarios.find(x => x.id === a.userId);
-      if (!u || u.ativo === false || !CARGOS_NEGOCIO.has(u.cargo)) return false;
+      if (!u || u.ativo === false || !CARGOS_AVISO_VENDA.has(u.cargo)) return false;
       const dele = _projetosDoLimite(u);
       if (!dele) return true;
       if (!projetos) projetos = _projetosDaVenda(venda, db);
@@ -9785,7 +9785,7 @@ app.get('/api/ia/chave-status', authUsuario, (req, res) => {
 // ══════════════════════════════════════════════
 const AnthropicAud = require('@anthropic-ai/sdk').default;
 const MODELO_AUDITORIA = 'claude-opus-5-5';
-const _AUD_CARGOS = new Set(['Diretoria', 'Sócio', 'Gestor de Tráfego', 'Spy']);   // os que veem a Análise de tráfego
+const _AUD_CARGOS = new Set(['Diretoria', 'Sócio', 'Gestor de Projeto', 'Gestor de Tráfego', 'Spy']);   // os que veem a Análise de tráfego
 const KEY_AUD_METAS = 'sl_auditoria_metas';                                         // { idDoProjeto: metas }
 // As metas do CONCURSO, as do fechamento de 07/11. Valem até alguém salvar outras na tela.
 const _AUD_METAS_PADRAO = { '6a3bdf5580463cdf64643bcf': { fatDia: 30000, lucroDia: 17000, investDia: 13000, cpa: 350, roiMin: 1.5, roiMax: 1.6, principal: 'Foco, Acervo', vsl: { play: 75, min1: 70, pitch: 30 } } };
@@ -10983,12 +10983,13 @@ function authUsuario(req, res, next) {
 }
 
 // Números e operação do negócio (Resultado, vendas, regras de verba, vencedora
-// do A/B, custos e produtos do funil): Diretoria e Sócio. Administração
-// (integrações, backup, usuários, auditoria) continua só no authDiretoria.
-const CARGOS_NEGOCIO = new Set(['Diretoria', 'Sócio']);
+// do A/B, custos e produtos do funil): Diretoria, Sócio e Gestor de Projeto (18/12/2026, no app
+// é o _ehGestor). Administração (integrações, backup, usuários, auditoria) continua só no authDiretoria.
+const CARGOS_NEGOCIO = new Set(['Diretoria', 'Sócio', 'Gestor de Projeto']);
+const CARGOS_AVISO_VENDA = new Set(['Diretoria', 'Sócio']);   // o aviso de venda no celular
 function authNegocio(req, res, next) {
   authUsuario(req, res, () => {
-    if (!req.user || !CARGOS_NEGOCIO.has(req.user.cargo)) return res.status(403).json({ error: 'Acesso restrito à Diretoria e aos sócios.' });
+    if (!req.user || !CARGOS_NEGOCIO.has(req.user.cargo)) return res.status(403).json({ error: 'Acesso restrito ao Dono, aos sócios e ao gestor de projeto.' });
     next();
   });
 }
@@ -17407,7 +17408,7 @@ app.get('/api/pessoa/:id', authUsuario, (req, res) => {
       if (!et) return nomeEtapa[e.etapa] || '';
       const nm = escP.nomeEtapa[et] || nomeEtapa[et] || '';
       return escP.tipoEtapa[et] === 'split' ? nm + ' · ' + String(u).replace(/^[^/]*\//, '/') : nm; };
-    // contato completo só pra Diretoria e Sócio: a lista mostra o e-mail mascarado
+    // contato completo só pra Diretoria, Sócio e Gestor de Projeto: a lista mostra o e-mail mascarado
     let contato = null;
     if (_ehDir(req) && lead) {
       const vendas = Array.isArray(dbj.store[KEY_VENDAS]) ? dbj.store[KEY_VENDAS] : [];
@@ -17460,7 +17461,7 @@ app.get('/api/pessoa/:id', authUsuario, (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// quem vê valores em R$ (faturamento, ticket, pagamentos): Diretoria e Sócio
+// quem vê valores em R$ (faturamento, ticket, pagamentos): Diretoria, Sócio e Gestor de Projeto
 const _ehDir = req => !!(req && req.user && CARGOS_NEGOCIO.has(req.user.cargo));
 const _semValor = t => String(t || '').replace(/\s*·\s*R\$\s*[\d.,]+/g, '');
 // "Ydeshi G. O.": o primeiro nome inteiro e as iniciais do resto
@@ -24751,7 +24752,7 @@ app.get('/api/projeto/vendas', authUsuario, (req, res) => {
 });
 // Reembolsos do projeto (Projeto › Reembolsos, logo abaixo de Vendas): o reembolso ou chargeback
 // que chegou no período, a compra que ele desfez, quanto tempo depois veio, de que anúncio
-// a venda tinha vindo e o contato do cliente. Contato é dado pessoal: só Diretoria e Sócio.
+// a venda tinha vindo e o contato do cliente. Contato é dado pessoal: só Diretoria, Sócio e Gestor de Projeto.
 // por=compra (17/11/2026): a safra. Em vez do reembolso que CHEGOU no período, as vendas FEITAS no
 // período e quantas delas foram reembolsadas até hoje, chegue quando chegar. A taxa não passa de 100%,
 // e as vendas ainda dentro dos 7 dias de garantia vêm contadas à parte (a taxa delas ainda pode subir).

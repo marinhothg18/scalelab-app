@@ -34,6 +34,8 @@ test('menu e navegação seguem o cargo', () => {
   assert.deepStrictEqual(ve(r, { id: 'u1', cargo: 'Diretoria', email: 'thiago@outro-dominio.com' }), PAGINAS, 'a conta u1 é a do Thiago, com qualquer e-mail');
   assert.deepStrictEqual(ve(r, { cargo: 'Sócio' }), PAGINAS.filter(p => !['financeiro', 'configuracoes', 'protocolo'].includes(p)), 'Sócio: tudo menos Financeiro, Configurações e Protocolo');
   assert.deepStrictEqual(ve(r, { cargo: 'Gestor de Tráfego' }), [...todos, 'metricas', 'adsmetrics', 'funis'].sort((a, b) => PAGINAS.indexOf(a) - PAGINAS.indexOf(b)));
+  assert.deepStrictEqual(ve(r, { cargo: 'Gestor de Projeto' }), PAGINAS.filter(p => !['gestao', 'financeiro', 'configuracoes', 'protocolo'].includes(p)), 'Gestor de Projeto: tudo da operação, sem Gestão, Financeiro e Configurações');
+  assert.strictEqual(r._podeMexerNaMeta({ cargo: 'Gestor de Projeto' }), false, 'não pausa campanha nem muda orçamento');
   assert.deepStrictEqual(ve(r, { cargo: 'Copy' }), [...todos, 'funis'].sort((a, b) => PAGINAS.indexOf(a) - PAGINAS.indexOf(b)), 'Copy: sem Tráfego e Análise, com Projetos');
   assert.deepStrictEqual(ve(r, { cargo: 'Editor', nome: 'Ana Editora' }), todos, 'Editor num ritual: vê Rituais, sem Projetos');
   assert.deepStrictEqual(ve(r, { cargo: 'Editor', nome: 'Beto' }), todos.filter(p => p !== 'rituais'), 'Editor em nenhum ritual: sem Rituais');
@@ -125,4 +127,42 @@ test('o servidor guarda RH, Financeiro e Meu Protocolo pelo cargo', async () => 
   assert.deepStrictEqual(Object.keys(st.dados), ['ligada']);
   const up = (await chamar('GET', '/api/updates/0', { token: socio })).dados;
   assert.ok(up.data && !('sl_fin_contas' in up.data) && 'sl_rh_colaboradores' in up.data, 'a sincronização segue a mesma regra');
+});
+
+test('gestor de projeto: opera todos os projetos, sem Financeiro, RH, equipe nem Meta', async () => {
+  const html = fs.readFileSync(path.join(RAIZ, 'public', 'ScaleLab.html'), 'utf8');
+  const ctx = { currentUser: null, STATUS_PIPELINE: { A: 1, B: 2 } }; vm.createContext(ctx);
+  const ini = html.indexOf('function _ehGestor('), per = html.indexOf('function getCargoPermissions('), fim = html.indexOf('\n}\n', per);
+  vm.runInContext(html.slice(ini, html.indexOf('\n', ini)) + '\n' + html.slice(per, fim + 2), ctx);
+  const p = ctx.getCargoPermissions('Gestor de Projeto');
+  assert.deepStrictEqual([p.canSeeAllDemandas, p.canCreate, p.canDelete, p.canSeeApenasDir, p.canAccessConfig, p.allowedStatuses.length], [true, true, false, false, false, 2]);
+  assert.strictEqual(ctx.getCargoPermissions('Copy').canSeeAllDemandas, false);
+  assert.match(html, /<option value="Gestor de Projeto">/, 'dá pra escolher o cargo no cadastro');
+
+  const dono = (await chamar('POST', '/api/auth/login', { corpo: { email: 'thiago@axcend.com', senha: 'axcend2026' } })).dados.token;
+  const agora = Date.now();
+  assert.strictEqual((await chamar('PUT', '/api/store/sl_usuarios', { token: dono, corpo: [
+    { id: 'u-gp', nome: 'Gestora de Projeto', email: 'gp@tmx.test', senha: 'senha-gp-12', cargo: 'Gestor de Projeto', ativo: true, _updatedAt: agora },
+    { id: 'u-gt', nome: 'Gestor Trafego', email: 'gt@tmx.test', senha: 'senha-gt-12', cargo: 'Gestor de Tráfego', ativo: true, _updatedAt: agora }] })).status, 200);
+  const gp = (await chamar('POST', '/api/auth/login', { corpo: { email: 'gp@tmx.test', senha: 'senha-gp-12' } })).dados.token;
+  const gt = (await chamar('POST', '/api/auth/login', { corpo: { email: 'gt@tmx.test', senha: 'senha-gt-12' } })).dados.token;
+  assert.ok(gp && gt);
+  const st = async (token, metodo, rota, corpo) => (await chamar(metodo, rota, { token, corpo })).status;
+  // os números e a operação dos projetos abrem pra ele; pro Gestor de Tráfego continuam fechados
+  for (const rota of ['/api/regras', '/api/recuperacao', '/api/projeto/reembolsos?projeto=X&de=2026-12-01&ate=2026-12-02']) {
+    assert.notStrictEqual(await st(gp, 'GET', rota), 403, rota);
+    assert.strictEqual(await st(gt, 'GET', rota), 403, rota);
+  }
+  // o que não é dele
+  const s = (await chamar('GET', '/api/store', { token: gp })).dados;
+  assert.ok(!('sl_fin_contas' in s) && !('sl_rh_colaboradores' in s) && !('sl_protocolo' in s));
+  assert.strictEqual(await st(gp, 'GET', '/api/fin/resultado?de=2026-12-01&ate=2026-12-02'), 403, 'Financeiro');
+  assert.strictEqual(await st(gp, 'PUT', '/api/store/sl_rh_feedbacks', [{ id: 'x1', _updatedAt: agora }]), 403, 'RH');
+  assert.strictEqual(await st(gp, 'POST', '/api/meta/status', { nivel: 'campanha', id: '1', status: 'PAUSED' }), 403, 'pausar campanha');
+  assert.strictEqual(await st(gp, 'POST', '/api/meta/orcamento', { nivel: 'campanha', id: '1', valor: 10 }), 403, 'orçamento');
+  // não muda o próprio cargo nem mexe na conta dos outros
+  await chamar('PUT', '/api/store/sl_usuarios', { token: gp, corpo: [{ id: 'u-gp', cargo: 'Diretoria', _updatedAt: Date.now() + 5000 }, { id: 'u-gt', ativo: false, _updatedAt: Date.now() + 5000 }] });
+  const us = (await chamar('GET', '/api/store', { token: dono })).dados.sl_usuarios;
+  assert.strictEqual(us.find(u => u.id === 'u-gp').cargo, 'Gestor de Projeto');
+  assert.strictEqual(us.find(u => u.id === 'u-gt').ativo, true);
 });
