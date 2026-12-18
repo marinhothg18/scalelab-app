@@ -397,6 +397,11 @@ Pedido do Thiago: "vê certinho onde é que tá marcando errado". Em 17/12 o `/r
 - **Foram pra oferta** (18/12): `r.sa` (`tempo` ou `voltar`) marca quem a saída automática levou; a tela mostra botão × saída. A perda da
   última tela usa `vieram` (quem passou por ela e foi pra oferta), senão passava de 100%. O maior abandono inclui a primeira tela e
   ignora perda de 1 ou 2 pessoas, na tela e no MCP. `test/quiz-recontagem.test.js`.
+- **A VSL nos Resultados do quiz** (18/12, ele mandou a VTurb ao lado: 25 pessoas com +1 min lá e 9 aqui, 4 cliques lá e 0 aqui):
+  o tempo assistido sai de `paginas.video` no `pessoas.sqlite` (`_quizVslDoPixel`), o ponto do vídeo que o pixel manda a cada minuto
+  tocando. **Não usar `atencao` da jornada pra isso:** ela só vem no aviso de saída, e o navegador de dentro do Instagram quase
+  nunca manda. "Abriu o checkout" é o evento `checkout`, o clique no botão de compra na página da VSL. Só vale o que veio depois
+  de a pessoa abrir o quiz. A aba Jornada do Funil (`tempo-1m`, `tempo-5m`) ainda usa `atencao`. `test/quiz-vsl.test.js`.
 
 ### Regras de tráfego (10/11/2026)
 

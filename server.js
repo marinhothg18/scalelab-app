@@ -25512,6 +25512,24 @@ app.get('/q/:slug', (req, res) => {
 // ── números pro painel ──
 // Mesma ideia do funil: a conta do quiz mora aqui, e tanto a tela quanto o MCP
 // chamam esta funcao. Uma pergunta, uma resposta.
+// O que o pixel guardou da VSL de cada visitante: ate que segundo o video foi, por pagina, e os cliques no botao de
+// compra. Sai do pessoas.sqlite (paginas por 365 dias, eventos por 90), em lotes.
+function _quizVslDoPixel(ids) {
+  const r = { de: {}, temVideo: false }, l = Array.from(ids);
+  const db = _pessoas(); if (!db) return r;
+  const x = v => r.de[v] = r.de[v] || { pgs: [], ck: [] };
+  try {
+    for (let i = 0; i < l.length; i += 400) {
+      const lote = l.slice(i, i + 400), marcas = lote.map(() => '?').join(',');
+      db.prepare('SELECT p.visitante v, p.em em, p.video video, s.fim fim FROM paginas p LEFT JOIN sessoes s ON s.id=p.sessao WHERE p.visitante IN (' + marcas + ')')
+        .all(...lote).forEach(g => { const video = Number(g.video) || 0; if (video) r.temVideo = true; x(g.v).pgs.push({ em: g.em || 0, fim: g.fim || 0, video }); });
+      db.prepare("SELECT visitante v, em FROM eventos WHERE tipo='checkout' AND visitante IN (" + marcas + ')')
+        .all(...lote).forEach(e => x(e.v).ck.push(e.em || 0));
+    }
+  } catch (e) { console.error('[QUIZ] não li a VSL no pixel:', e.message); return { de: {}, temVideo: false }; }
+  return r;
+}
+
 function _quizStats(id, de, ate) {
     let q = _qzQuizzes().porId[id];
     if (!q) q = _qzQuizzes(true).porId[id];     // acabou de ser criado: o cache ainda não viu
@@ -25607,24 +25625,41 @@ function _quizStats(id, de, ate) {
 
     // so as jornadas que interessam: as dos visitantes deste quiz no periodo
     const quero = new Set(regs.filter(r => r.vd).map(r => String(r.vd)));
-    const vsl = {};                                  // vd -> { atencao, checkout }
+    // Quanto assistiu sai do ponto do video, que o pixel manda a cada minuto tocando, e nao do tempo de tela: esse so
+    // vem no aviso de saida, e o navegador de dentro do Instagram quase nunca manda. Em 17/12/2026 a tela dizia 9
+    // pessoas com +1 min e a VTurb 25. O checkout e o clique no botao de compra (evento 'checkout'), que acontece na
+    // pagina da VSL: olhar so o endereco da pagina dava sempre zero.
+    const pix = _quizVslDoPixel(quero);
+    const jor = {};                                  // vd -> [{ em, at, ck }], a jornada de 7 dias
     if (quero.size) {
       const jn = _jLista()
         .concat(Object.values(typeof _jBuffer === 'object' && _jBuffer ? _jBuffer : {}));
       jn.forEach(j => {
         if (!j || !quero.has(String(j.id))) return;
-        const x = vsl[j.id] = vsl[j.id] || { atencao: 0, checkout: false };
-        (j.eventos || []).forEach(e => {
-          x.atencao = Math.max(x.atencao, Number(e.atencao) || 0);
-          if (tipoEtapa[e.etapa] === 'checkout' || (e.pg && EH_CHECKOUT_Q.test(e.pg))) x.checkout = true;
-        });
+        const l = jor[j.id] = jor[j.id] || [];
+        (j.eventos || []).forEach(e => l.push({ em: Date.parse(e.em) || 0, at: Number(e.atencao) || 0,
+          ck: e.tipo === 'checkout' || tipoEtapa[e.etapa] === 'checkout' || !!(e.pg && EH_CHECKOUT_Q.test(e.pg)) }));
       });
     }
-    // A jornada da VSL guarda 7 dias; a linha do quiz, 30. Quem chegou na VSL ha
-    // mais de 7 dias ainda tem o vd, mas o quanto assistiu ja nao existe. Tratar
-    // isso como 'assistiu 0' criaria uma queda falsa na escada — entao essa
-    // pessoa sai da conta de atencao e vira um numero a parte.
-    const naVsl = r => (r.vd && vsl[r.vd]) ? vsl[r.vd] : null;
+    // null = chegou na VSL, mas o quanto assistiu ja nao esta guardado (jornada: 7 dias; a linha do quiz: 30). Tratar
+    // isso como 'assistiu 0' criaria uma queda falsa na escada: a pessoa sai da conta e vira um numero a parte.
+    // So vale o que veio depois de ela abrir o quiz. Pagina sem player que o pixel enxergue segue pelo tempo de tela.
+    const vistoVsl = new Map();
+    const naVsl = r => {
+      if (!r.vd) return null;
+      if (vistoVsl.has(r)) return vistoVsl.get(r);
+      const desde = (r.em || 0) - 60000, p = pix.de[r.vd], j = jor[r.vd];
+      let x = null;
+      if (j || (p && pix.temVideo)) {
+        const doDia = (j || []).filter(e => e.em >= desde);
+        let pgs = p ? p.pgs.filter(g => g.em >= desde) : [];
+        if (p && !pgs.length) pgs = p.pgs.filter(g => g.fim >= desde);   // a pagina ja estava aberta nesta visita
+        x = { atencao: pix.temVideo ? pgs.reduce((m, g) => Math.max(m, g.video), 0) : doDia.reduce((m, e) => Math.max(m, e.at), 0),
+              checkout: doDia.some(e => e.ck) || !!(p && p.ck.some(em => em >= desde)) };
+      }
+      vistoVsl.set(r, x);
+      return x;
+    };
 
     // ── a escada por etapas, toda tirada das MESMAS linhas ────────────────────
     // Misturar contagem agregada (180 dias) com linha por pessoa (30 dias) faria
@@ -25654,9 +25689,10 @@ function _quizStats(id, de, ate) {
     escada.push({ id: '_clique',   nome: 'Foi pra oferta',     grupo: 'quiz', n: clicou.length, vieram,
                   dica: levadas ? tocaram + (tocaram === 1 ? ' tocou' : ' tocaram') + ' no botão · ' + levadas + (levadas === 1 ? ' levada' : ' levadas') + ' pela saída automática' : 'tocaram no botão' });
     escada.push({ id: '_vsl',      nome: 'Chegou na VSL',      grupo: 'vsl',  n: chegou.length, dica: 'a página carregou e o pixel viu' });
-    escada.push({ id: '_1min',     nome: 'Assistiu +1 min',    grupo: 'vsl',  n: um.length,     dica: 'atenção real, aba visível' });
-    escada.push({ id: '_5min',     nome: 'Assistiu +5 min',    grupo: 'vsl',  n: cinco.length,  dica: 'atenção real, aba visível' });
-    escada.push({ id: '_checkout', nome: 'Abriu o checkout',   grupo: 'vsl',  n: checkout.length });
+    const oQue = pix.temVideo ? 'o vídeo tocando' : 'com a página na tela';
+    escada.push({ id: '_1min',     nome: 'Assistiu +1 min',    grupo: 'vsl',  n: um.length,     dica: oQue });
+    escada.push({ id: '_5min',     nome: 'Assistiu +5 min',    grupo: 'vsl',  n: cinco.length,  dica: oQue });
+    escada.push({ id: '_checkout', nome: 'Abriu o checkout',   grupo: 'vsl',  n: checkout.length, dica: 'tocou no botão de compra' });
     // venda nao e aninhada no checkout: se a deteccao do checkout falhar, uma
     // venda real sumiria da escada. Melhor aparecer fora de ordem que sumir.
     escada.push({ id: '_compra',   nome: 'Comprou',            grupo: 'vsl',  n: compraram });
@@ -26495,6 +26531,9 @@ async function _mcpExecutar(nome, a, tk) {
         const saem = i < passos.length - 1 ? Math.max(0, p.n - seguem(i)) : null;
         return '· ' + p.nome + ': ' + _mcpNum(p.n) + (saem != null && p.n ? '  (saem ' + _mcpPct(saem / p.n) + ')' : '') + (i === pior ? '   ← MAIOR ABANDONO' : '');
       }).join('\n');
+      const depois = (d.escada || []).filter(x => x.grupo === 'vsl' && x.id !== '_compra');
+      if (depois.some(x => x.n)) t += '\n\nDEPOIS DO QUIZ, NA VSL\n' + depois.map(x => '· ' + x.nome + ': ' + _mcpNum(x.n)).join('\n') +
+        (d.vslSemDetalhe ? '\n· ' + _mcpNum(d.vslSemDetalhe) + ' sem o tempo assistido guardado' : '');
       if (pior < 0 && d.abriram < 30) t += '\n\nCom ' + _mcpNum(d.abriram) + ' pessoas ainda não dá pra apontar a maior queda: pode ser acaso.';
     }
     return t;

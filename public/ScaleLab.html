@@ -51379,8 +51379,8 @@ function desenharResultados(d){
       num((d.base || {}).retencaoDias || 30) + ' dias. Neste período aparecem só as etapas do quiz.</div>';
   }
   if (d.vslSemDetalhe){
-    leituraEscada += '<p class="qp-sub" style="margin:10px 0 0">' + num(d.vslSemDetalhe) + ' pessoa(s) chegaram na VSL há mais de 7 dias: ' +
-      'quanto assistiram já não está guardado, então ficam fora das etapas de atenção — não contam como quem saiu.</p>';
+    leituraEscada += '<p class="qp-sub" style="margin:10px 0 0">' + num(d.vslSemDetalhe) + ' pessoa(s) chegaram na VSL, mas o quanto assistiram já não está guardado: ' +
+      'ficam fora das etapas do vídeo e não contam como quem saiu.</p>';
   }
   h += cartao('O que aconteceu, etapa por etapa', 'do anúncio à venda' + (d.emPessoas ? ' · em pessoas únicas' : ''), '<div class="qp-degraus">' + degraus + '</div>' + leituraEscada);
 
@@ -51462,7 +51462,7 @@ function desenharResultados(d){
             '<td class="qp-resp" title="' + esc((x.respostas || []).map(function(r){ return semAst(r.pergunta) + ': ' + r.resposta; }).join('\n')) + '">' + (resp || '<span class="qp-fraco">—</span>') + '</td>' +
             '<td class="qp-n">' + mmss(x.tempo) + '</td>' +
             '<td>' + (x.chegouVsl ? '<span class="qp-etq qp-ok">chegou</span>' : x.clicou ? '<span class="qp-etq qp-ruim">não chegou</span>' : '<span class="qp-fraco">—</span>') + '</td>' +
-            '<td class="qp-n">' + (x.chegouVsl ? (x.atencao == null ? '<span class="qp-fraco" title="A jornada da VSL guarda 7 dias">expirou</span>' : mmss(x.atencao)) : '—') + '</td>' +
+            '<td class="qp-n">' + (x.chegouVsl ? (x.atencao == null ? '<span class="qp-fraco" title="O quanto essa pessoa assistiu já não está guardado">expirou</span>' : mmss(x.atencao)) : '—') + '</td>' +
             '<td>' + (x.comprou ? '<span class="qp-etq qp-ok">' + esc(x.comprou.cliente ? x.comprou.cliente.split(' ')[0] : 'sim') + ' · ' + brl(x.comprou.valor) + '</span>' : '<span class="qp-fraco">não</span>') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<p class="qp-sub">Ninguém neste filtro.</p>') +
       (lista.length > mostra.length ? '<p class="qp-sub" style="margin:10px 0 0">Mostrando as ' + mostra.length + ' mais recentes de ' + num(lista.length) + '.</p>' : '') +
@@ -51487,7 +51487,7 @@ function desenharResultados(d){
   var pf = (d.perfis || []).filter(function(p){ return p.concluiram || p.base; });
   if (pf.length){
     var final = botoesDeLink().map(function(x){ return x.b; }).pop();
-    var tp2 = '<div class="qp-rolagem"><table><thead><tr><th>Perfil</th><th class="qp-n">Concluíram</th><th class="qp-n">Chegaram na VSL</th><th class="qp-n">Atenção na VSL</th><th class="qp-n">Compraram</th><th class="qp-n">Receita</th></tr></thead><tbody>' +
+    var tp2 = '<div class="qp-rolagem"><table><thead><tr><th>Perfil</th><th class="qp-n">Concluíram</th><th class="qp-n">Chegaram na VSL</th><th class="qp-n">Assistiu da VSL</th><th class="qp-n">Compraram</th><th class="qp-n">Receita</th></tr></thead><tbody>' +
       pf.map(function(p){
         var destino = final && !final.porPerfil ? final.url : p.url;
         return '<tr><td><b>' + esc(p.nome) + '</b><span class="qp-para">→ ' + esc(destino || 'sem link') + '</span></td>' +
