@@ -25268,8 +25268,11 @@ function _qzEvento(ev) {
     const p = String(ev.p || '').slice(0, 40);
     if (p) { r.p = p; ag.perf[p] = (ag.perf[p] || 0) + 1; }
   }
+  // sa: foi levada pela saída do quiz ('tempo' ou 'voltar'), não tocou no botão. Se voltar e tocar, vale o toque.
+  if (e === 'clique' && r.cl && r.sa && !ev.s) delete r.sa;
   if (e === 'clique' && !r.cl) {
     r.cl = 1; ag.cl++;
+    if (ev.s) r.sa = ev.s === 'voltar' ? 'voltar' : 'tempo';
     if (ev.p && !r.p) r.p = String(ev.p).slice(0, 40);
   }
   _qzSujo = true;
@@ -25314,6 +25317,57 @@ function _qzGravar() {
 }
 setInterval(_qzGravar, 45 * 1000);
 _qzCarregar();
+
+// Recontagem de 16 e 17/12/2026 (18/12, pedido do Thiago: "corrige o de ontem e coloca o certo"). Nesses dias robô e
+// página que o Instagram abriu sozinho entraram como pessoa. O registro do quiz não guarda o navegador, mas o registro
+// de acesso do servidor guarda: a semente traz a hora de cada aviso e se aquele aparelho era gente. Cada registro é
+// achado pela hora do primeiro e do último aviso. Nada é apagado: quem nunca foi gente ganha r.fora e sai das contas.
+// Quem respondeu alguma coisa fica, diga o que disser a lista.
+function _qzRecontar(lista, sem) {
+  const evs = (sem.ev || []).slice().sort((a, b) => a[0] - b[0]);
+  const perto = ms => {
+    let i = 0, f = evs.length;
+    while (i < f) { const m = (i + f) >> 1; if (evs[m][0] < ms) i = m + 1; else f = m; }
+    const c = [evs[i - 1], evs[i]].filter(Boolean).sort((a, b) => Math.abs(a[0] - ms) - Math.abs(b[0] - ms))[0];
+    return c && Math.abs(c[0] - ms) <= 2500 ? { ap: c[1], dif: Math.abs(c[0] - ms) } : null;
+  };
+  const res = { vistos: 0, fora: 0, semPar: 0, maiorDif: 0 };
+  lista.forEach(r => {
+    if ((sem.dias || []).indexOf(r.d) < 0 || r.rec) return;
+    res.vistos++;
+    const a = perto(r.em), b = perto(r.at);
+    if (!a || !b) { res.semPar++; return; }
+    res.maiorDif = Math.max(res.maiorDif, a.dif, b.dif);
+    r.rec = 1;
+    const ids = a.ap === b.ap ? [a.ap] : [a.ap, b.ap], aps = ids.map(i => sem.aparelhos[i]);
+    if (aps.every(x => x[0] === 1) && !r.fim && !Object.keys(r.r || {}).length) { r.fora = 'pre'; res.fora++; return; }
+    r.nv = Math.max(1, (r.nv || 1) - aps.reduce((s, x) => s + x[1], 0));
+    if (r.cl && !r.sa) {
+      const c = aps.map(x => x[2]).find(Boolean) || (r.fim ? 'b' : 't');
+      if (c !== 'b') r.sa = c === 'v' ? 'voltar' : 'tempo';
+    }
+  });
+  return res;
+}
+if (SOU_TMX) {
+  try {
+    const marca = path.join(DATA_DIR, '.quiz-recontagem-17-12');
+    if (!fs.existsSync(marca)) {
+      const sem = JSON.parse(fs.readFileSync(path.join(__dirname, 'sementes', 'quiz-recontagem-17-12.json'), 'utf8'));
+      const regs = Array.from(_qzResp.values()).filter(r => !r.rec), res = _qzRecontar(regs, sem);
+      // o agregado do dia perde só o que veio de quem saiu da conta agora
+      regs.filter(r => r.fora).forEach(r => {
+        const ag = _qzDia[r.q + '|' + r.d]; if (!ag) return;
+        ag.ab = Math.max(0, (ag.ab || 0) - 1);
+        (r.tel || []).forEach(t => { if (ag.tel && ag.tel[t] > 0) ag.tel[t]--; });
+        if (r.cl) ag.cl = Math.max(0, (ag.cl || 0) - 1);
+      });
+      if (res.vistos) { _qzSujo = true; _qzGravar(); }
+      if (!_qzSujo) fs.writeFileSync(marca, JSON.stringify(res));
+      console.log('[QUIZ] recontagem de 16 e 17/12: ' + JSON.stringify(res));
+    }
+  } catch (e) { console.error('[QUIZ] recontagem falhou:', e.message); }
+}
 
 // ── eventos do visitante ──
 app.post('/api/quiz/evento', express.text({ type: '*/*', limit: '8kb' }), (req, res) => {
@@ -25486,7 +25540,7 @@ function _quizStats(id, de, ate) {
       if (!c.cliente && v.cliente) c.cliente = String(v.cliente).slice(0, 60);
     });
     const regs = [];
-    _qzResp.forEach(r => { if (r.q === id && noPeriodo(r.d)) regs.push(r); });
+    _qzResp.forEach(r => { if (r.q === id && noPeriodo(r.d) && !r.fora) regs.push(r); });   // fora: nunca foi gente
     const comprou = r => compra[r.v] || (r.vd ? compra[r.vd] : null) || null;
 
     // Pessoas únicas (17/12/2026, pedido do Thiago): uma pessoa é um visitante (o cookie tmx_id do navegador).
@@ -25590,7 +25644,15 @@ function _quizStats(id, de, ate) {
     const cinco    = comDado.filter(l => vslDe(l).some(v => v.atencao >= 300));
     const checkout = comDado.filter(l => vslDe(l).some(v => v.checkout));
     const vslSemDetalhe = chegou.length - comDado.length;
-    escada.push({ id: '_clique',   nome: 'Clicou na oferta',   grupo: 'quiz', n: clicou.length });
+    // Quem foi pra oferta nem sempre passou pela última tela: a saída do quiz leva quem parou ou apertou voltar, de
+    // qualquer tela. "tocaram" separa o botão da saída, e "vieram" é quem passou da última tela pra oferta: é com ele
+    // que se mede a perda da última tela (18/12/2026: 52 foram, 39 concluíram, e a tela dizia "133% de quem concluiu").
+    const tocaram  = clicou.filter(l => algum(l, r => r.cl && !r.sa)).length;
+    const ultimaT  = (q.telas || []).length ? q.telas[q.telas.length - 1].id : null;
+    const vieram   = clicou.filter(l => algum(l, r => ultimaT && (r.tel || []).indexOf(ultimaT) >= 0)).length;
+    const levadas  = clicou.length - tocaram;
+    escada.push({ id: '_clique',   nome: 'Foi pra oferta',     grupo: 'quiz', n: clicou.length, vieram,
+                  dica: levadas ? tocaram + (tocaram === 1 ? ' tocou' : ' tocaram') + ' no botão · ' + levadas + (levadas === 1 ? ' levada' : ' levadas') + ' pela saída automática' : 'tocaram no botão' });
     escada.push({ id: '_vsl',      nome: 'Chegou na VSL',      grupo: 'vsl',  n: chegou.length, dica: 'a página carregou e o pixel viu' });
     escada.push({ id: '_1min',     nome: 'Assistiu +1 min',    grupo: 'vsl',  n: um.length,     dica: 'atenção real, aba visível' });
     escada.push({ id: '_5min',     nome: 'Assistiu +5 min',    grupo: 'vsl',  n: cinco.length,  dica: 'atenção real, aba visível' });
@@ -25673,7 +25735,7 @@ function _quizStats(id, de, ate) {
       // emPessoas: abriram/concluiram/clicaram/telas/escada em pessoas únicas; aberturas = vezes que a página abriu
       abriram: emPessoas ? U.length : tot.ab, aberturas, emPessoas,
       concluiram: emPessoas ? U.filter(l => algum(l, r => r.fim)).length : tot.fim,
-      clicaram: emPessoas ? clicou.length : tot.cl, compraram, receita,
+      clicaram: emPessoas ? clicou.length : tot.cl, tocaram, levadas, compraram, receita,
       telas, opcoes, numeros, perfis,
       escada, vslSemDetalhe, tempo, criativos, horas, pessoas,
       // quanto da conta de venda tem base: registros guardados e quantos já foram ligados a um id da VSL
@@ -26416,17 +26478,21 @@ async function _mcpExecutar(nome, a, tk) {
       const d = _quizStats(String(a.quiz), per.de, per.ate);
       if (!d.ok) return t + d.erro;
       t += 'QUIZ ' + d.quiz.nome + ' · ' + per.rotulo + '\n' +
-        _mcpNum(d.abriram) + ' abriram · ' + _mcpNum(d.concluiram) + ' concluíram · ' + _mcpNum(d.clicaram) + ' foram pra oferta · ' + _mcpNum(d.compraram) + ' compraram (' + _mcpBrl(d.receita) + ')\n\n';
+        _mcpNum(d.abriram) + ' abriram · ' + _mcpNum(d.concluiram) + ' concluíram · ' + _mcpNum(d.clicaram) + ' foram pra oferta' +
+        (d.levadas ? ' (' + _mcpNum(d.tocaram) + ' tocaram no botão, ' + _mcpNum(d.levadas) + ' levadas pela saída automática do quiz)' : '') +
+        ' · ' + _mcpNum(d.compraram) + ' compraram (' + _mcpBrl(d.receita) + ')\n\n';
       const passos = (d.telas || []).map(x => ({ nome: x.nome, n: x.chegaram }));
-      passos.push({ nome: 'Tocaram no botão da oferta', n: d.clicaram });
+      const daOferta = (d.escada || []).find(x => x.id === '_clique') || {};
+      passos.push({ nome: 'Foram pra oferta', n: d.clicaram, vieram: d.emPessoas ? daOferta.vieram : undefined });
+      const seguem = i => (passos[i + 1].vieram != null ? passos[i + 1].vieram : passos[i + 1].n);
       let pior = -1, maior = 0;
-      if (d.abriram >= 30) for (let i = 1; i < passos.length - 1; i++) {
-        if (!passos[i].n) continue;
-        const s = (passos[i].n - passos[i + 1].n) / passos[i].n;
+      if (d.abriram >= 30) for (let i = 0; i < passos.length - 1; i++) {
+        if (passos[i].n - seguem(i) < 3) continue;      // 1 ou 2 pessoas é acaso
+        const s = (passos[i].n - seguem(i)) / passos[i].n;
         if (s > maior) { maior = s; pior = i; }
       }
       t += passos.map((p, i) => {
-        const saem = i < passos.length - 1 ? Math.max(0, p.n - passos[i + 1].n) : null;
+        const saem = i < passos.length - 1 ? Math.max(0, p.n - seguem(i)) : null;
         return '· ' + p.nome + ': ' + _mcpNum(p.n) + (saem != null && p.n ? '  (saem ' + _mcpPct(saem / p.n) + ')' : '') + (i === pior ? '   ← MAIOR ABANDONO' : '');
       }).join('\n');
       if (pior < 0 && d.abriram < 30) t += '\n\nCom ' + _mcpNum(d.abriram) + ' pessoas ainda não dá pra apontar a maior queda: pode ser acaso.';

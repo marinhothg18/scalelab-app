@@ -389,8 +389,14 @@ Pedido do Thiago: "vê certinho onde é que tá marcando errado". Em 17/12 o `/r
 - Na pré-carga, o `px.js` e o `quiz-motor.js` seguram os avisos em `filaPre` e soltam tudo, na ordem, no primeiro toque
   (rolagem não vale, porque a página rola sozinha). O relógio da saída do quiz também só arma depois do toque. Por isso o
   servidor não recusa aviso de `pre`: se chegou, a pessoa tocou. A mesma expressão está nos três lugares: mudou uma, mude as três.
-- O `/r/` leva todo mundo pro destino do mesmo jeito; só não conta o clique. O registro do quiz não guarda o navegador, então
-  os dias até 18/12/2026 ficam com o número inflado. `test/acesso-falso.test.js`.
+- O `/r/` leva todo mundo pro destino do mesmo jeito; só não conta o clique. `test/acesso-falso.test.js`.
+- **Quiz de 16 e 17/12 recontado** (18/12, pedido do Thiago): `_qzRecontar` roda uma vez (marca `.quiz-recontagem-17-12`) e acha cada
+  registro pela hora do primeiro e do último aviso, com a lista tirada dos registros HTTP do Railway (`sementes/quiz-recontagem-17-12.json`,
+  só hora e "gente ou não", sem IP nem navegador). Nada é apagado: quem nunca foi gente ganha `r.fora` e sai das contas. Link `/r/`,
+  visitas das campanhas e Landing dos funis de antes de 18/12 não foram recontados.
+- **Foram pra oferta** (18/12): `r.sa` (`tempo` ou `voltar`) marca quem a saída automática levou; a tela mostra botão × saída. A perda da
+  última tela usa `vieram` (quem passou por ela e foi pra oferta), senão passava de 100%. O maior abandono inclui a primeira tela e
+  ignora perda de 1 ou 2 pessoas, na tela e no MCP. `test/quiz-recontagem.test.js`.
 
 ### Regras de tráfego (10/11/2026)
 
