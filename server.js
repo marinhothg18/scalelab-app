@@ -14964,7 +14964,7 @@ app.post('/api/funil/evento', express.text({ type: '*/*', limit: '16kb' }), (req
     const funil = String(c.funil || '').slice(0, 80);
     const etapa = String(c.etapa || '').slice(0, 60);
     const tipo  = String(c.tipo  || 'entrou').slice(0, 30);
-    if (!funil) return res.sendStatus(204);
+    if (!funil || _acessoDeRobo(req)) return res.sendStatus(204);
     const visitante = String(c.id || '').slice(0, 40);
     if (c.qid && typeof _qzLigarDestino === 'function') _qzLigarDestino(String(c.qid).slice(0, 40), visitante);
     // /697, /697/ e /697?x=1 sao a mesma pagina: normaliza antes de qualquer conta
@@ -15033,7 +15033,7 @@ app.post('/api/funil/vivo', express.text({ type: '*/*', limit: '4kb' }), (req, r
     let c = req.body;
     if (typeof c === 'string') { try { c = JSON.parse(c); } catch (e) { c = {}; } }
     c = c || {};
-    if (c.funil && c.pg) {
+    if (c.funil && c.pg && !_acessoDeRobo(req)) {
       c.pg = _normPg(c.pg);
       _agoraMarcar(c.id, c, _pEhInterno(c, req), Number(c.oculto) === 1);
     }
@@ -15519,6 +15519,33 @@ function _ipDe(req) {
   const xf = String((req && req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
   return xf || (req && (req.ip || (req.socket && req.socket.remoteAddress))) || '';
 }
+// ── Acesso que não é clique de ninguém (18/12/2026) ─────────────────────────
+// Conferido nos registros do servidor: em 17/12 o /r/teste-eloisa teve 609 acessos, a Meta contou 162 cliques, e
+// sem estes três sobram 164.
+//   'robo': robô que se apresenta (facebookexternalhit e cia.);
+//   'meta': a revisão de anúncio da Meta, que abre como se fosse celular, mas sai de endereço da própria Meta;
+//   'pre' : o Instagram carregando a página sozinho. A Meta não documenta: o sinal é a marca " NW/7" ou " NV/7" no
+//           fim do navegador (4 de 47 mexeram na página, contra 41 de 72 sem a marca). Pode virar visita de verdade,
+//           se a pessoa abrir: por isso o pixel e o quiz só seguram os avisos até o primeiro toque.
+const _RE_ROBO = /facebookexternalhit|facebookcatalog|facebot|meta-external|googlebot|adsbot|bingbot|applebot|twitterbot|telegrambot|slackbot|discordbot|linkedinbot|pinterestbot|brightbot|bytespider|crawler|spider|headlesschrome|lighthouse|\bbot\b/i;
+const _RE_PRECARGA = /(?:Instagram|FBA[NV]|FB_IAB).* N[A-Z]\/\d+/;
+const _REDES_META = (() => {
+  const net = require('net'), l = new net.BlockList();
+  [['31.13.24.0', 21], ['31.13.64.0', 18], ['57.141.0.0', 16], ['57.144.0.0', 14], ['66.220.144.0', 20], ['69.63.176.0', 20],
+   ['69.171.224.0', 19], ['129.134.0.0', 16], ['157.240.0.0', 16], ['163.70.128.0', 17], ['173.252.64.0', 18], ['179.60.192.0', 22],
+   ['185.60.216.0', 22], ['204.15.20.0', 22]].forEach(r => l.addSubnet(r[0], r[1], 'ipv4'));
+  [['2620:0:1c00::', 40], ['2a03:2880::', 31]].forEach(r => l.addSubnet(r[0], r[1], 'ipv6'));
+  return ip => { const v = net.isIP(ip); return v ? l.check(ip, v === 6 ? 'ipv6' : 'ipv4') : false; };
+})();
+function _acessoFalso(req) {
+  const ua = String((req && req.headers && req.headers['user-agent']) || '');
+  if (_RE_ROBO.test(ua)) return 'robo';
+  if (_REDES_META(_ipDe(req).replace(/^::ffff:/i, ''))) return 'meta';
+  return _RE_PRECARGA.test(ua) ? 'pre' : '';
+}
+// O que nunca é gente. A pré-carga fica de fora daqui: quando chega um aviso dela, é porque a pessoa já tocou.
+function _acessoDeRobo(req) { const f = _acessoFalso(req); return f === 'robo' || f === 'meta'; }
+
 function _ipHash(req) {
   const ip = _ipDe(req);
   if (!ip || !_pessoas()) return '';
@@ -23595,7 +23622,28 @@ const PIXEL_JS = `(function(w,d){
   function marcaSessao(){ try{ localStorage.setItem('tmx_sess', JSON.stringify({ id: SID, ult: ativoEm })); }catch(e){} }
   marcaSessao();
 
+  // Pre-carregamento (18/12/2026): o Instagram abre a pagina sozinho, sem clique, e isso contava como visita. O sinal
+  // e a marca " NW/7" ou " NV/7" no fim do navegador. Nada e mandado ate a pessoa tocar na pagina; se ela tocar, os
+  // avisos guardados saem na ordem e o tempo comeca dali. Sem toque, ninguem viu a pagina.
+  var filaPre = (d.prerendering || /(?:Instagram|FBA[NV]|FB_IAB).* N[A-Z]\\/\\d+/.test(navigator.userAgent || '')) ? [] : null;
+  function soltaPre(){
+    if(!filaPre) return;
+    var f = filaPre; filaPre = null;
+    EV_PRE.forEach(function(ev){ w.removeEventListener(ev, soltaPre, true); });
+    inicioPagina = inicioSessao = ativoEm = Date.now();
+    atencao = 0; if(visivelDesde) visivelDesde = Date.now();
+    if(typeof VID === 'object'){ VID.max = 0; VID.tocou = false; }   // o que tocou sozinho ninguem assistiu
+    f.forEach(function(x){ manda(x[0], x[1]); });
+  }
+  var EV_PRE = ['pointerdown','touchstart','mousedown','keydown'];
+  if(filaPre){
+    EV_PRE.forEach(function(ev){ w.addEventListener(ev, soltaPre, true); });
+    if(d.prerendering) d.addEventListener('prerenderingchange', soltaPre);
+    else if(d.visibilityState === 'hidden') d.addEventListener('visibilitychange', function(){ if(d.visibilityState === 'visible') soltaPre(); });
+  }
+
   function manda(tipo, extra){
+    if(filaPre){ if(tipo !== 'saiu' && tipo !== 'video' && filaPre.length < 40) filaPre.push([tipo, extra]); return; }
     var dados = Object.assign({ id:id, funil:FUNIL, etapa:ETAPA, tipo:tipo, utm:utm,
                                 pg:PAGINA, primeiro:primeiro, sid:SID, interno:INTERNO ? 1 : 0,
                                 teste:teste, variante:variante, abn:(AB_ENTREGA && AB_ENTREGA.n) ? 1 : 0, versao:VERSAO, ref:d.referrer, qid:QID }, extra||{});
@@ -23685,6 +23733,7 @@ const PIXEL_JS = `(function(w,d){
   // Vai pra uma rota so de memoria, que nao grava nada.
   var VIVO = API.replace(/evento$/, 'vivo');
   function vivo(oculto){
+    if(filaPre) return;
     var corpo = JSON.stringify({ id:id, funil:FUNIL, etapa:ETAPA, pg:PAGINA, interno:INTERNO ? 1 : 0, oculto: oculto ? 1 : 0 });
     try{ if(navigator.sendBeacon) navigator.sendBeacon(VIVO, new Blob([corpo],{type:'text/plain;charset=UTF-8'})); }catch(e){}
   }
@@ -24334,8 +24383,11 @@ app.get('/r/:slug', (req, res) => {
     destino += (destino.includes('?') ? '&' : '?') +
                'tmx_t=' + encodeURIComponent(slug) + '&tmx_v=' + encodeURIComponent(vid);
 
-    _fContar('redir:' + slug, escolhido.url, 'entrou', null, null);
-    _abContar(slug, vid, 'sorteio');      // denominador do teste
+    // robô, revisão da Meta e pré-carga do Instagram seguem pro destino, mas não são clique de ninguém
+    if (!_acessoFalso(req)) {
+      _fContar('redir:' + slug, escolhido.url, 'entrou', null, null);
+      _abContar(slug, vid, 'sorteio');      // denominador do teste
+    }
     res.redirect(302, destino);
   } catch (e) { res.status(500).send('Erro no redirecionamento.'); }
 });
@@ -24403,8 +24455,10 @@ app.get('/l/:slug', (req, res) => {
                     utm: { source: aqui.utm_source, medium: aqui.utm_medium, campaign: aqui.utm_campaign, content: aqui.utm_content, term: aqui.utm_term },
                     primeiro: { fbclid: aqui.fbclid, fbc: aqui.fbc }, ref: String(req.headers.referer || '').slice(0, 200) };
         const interno = _pEhInterno(c, req);
-        _pxRegistrar(Object.assign({}, c, { tipo: 'entrou' }), req, interno);
-        _pxRegistrar(Object.assign({}, c, { tipo: 'checkout', destino: u.host + u.pathname, rot: l.nome || slug }), req, interno);
+        if (!_acessoDeRobo(req)) {
+          _pxRegistrar(Object.assign({}, c, { tipo: 'entrou' }), req, interno);
+          _pxRegistrar(Object.assign({}, c, { tipo: 'checkout', destino: u.host + u.pathname, rot: l.nome || slug }), req, interno);
+        }
       } catch (e) { console.error('[LINK] visita não gravou:', e.message); }
     }
     res.setHeader('Cache-Control', 'no-store');
@@ -25266,7 +25320,7 @@ app.post('/api/quiz/evento', express.text({ type: '*/*', limit: '8kb' }), (req, 
   try {
     let ev = req.body;
     if (typeof ev === 'string') { try { ev = JSON.parse(ev); } catch (e) { ev = null; } }
-    if (ev && typeof ev === 'object') _qzEvento(ev);
+    if (ev && typeof ev === 'object' && !_acessoDeRobo(req)) _qzEvento(ev);
   } catch (e) {}
   res.sendStatus(204);
 });

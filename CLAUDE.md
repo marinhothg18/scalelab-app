@@ -377,6 +377,21 @@ por criativo contam pessoas; `aberturas` soma `r.nv` (cada evento `ver` é a pá
 vale 1). Período mais velho volta pras contagens por dia ("contadas por dia"). A mesma pessoa em outro navegador
 (app do Instagram × Chrome) ou aba anônima tem outro cookie e conta como outra. `test/quiz-pessoas.test.js`.
 
+### Acesso que não é clique de ninguém (18/12/2026)
+
+Pedido do Thiago: "vê certinho onde é que tá marcando errado". Em 17/12 o `/r/teste-eloisa` teve 609 acessos e a Meta contou
+162 cliques; tirando o que não é gente, sobram 164. `_acessoFalso(req)` (server.js) separa três casos:
+
+- `robo`: robô que se apresenta (`_RE_ROBO`). `meta`: a revisão de anúncio da Meta, que abre com navegador de celular comum,
+  mas sai de endereço da própria Meta (`_REDES_META`). Os dois são ignorados no pixel, no quiz, no `/r/` e na visita do `/l/`.
+- `pre`: o Instagram carregando a página sozinho, sem clique. O sinal é a marca ` NW/7` ou ` NV/7` no fim do navegador
+  (`_RE_PRECARGA`). **É leitura nossa dos registros, a Meta não documenta:** só 4 de 47 desses mexeram na página.
+- Na pré-carga, o `px.js` e o `quiz-motor.js` seguram os avisos em `filaPre` e soltam tudo, na ordem, no primeiro toque
+  (rolagem não vale, porque a página rola sozinha). O relógio da saída do quiz também só arma depois do toque. Por isso o
+  servidor não recusa aviso de `pre`: se chegou, a pessoa tocou. A mesma expressão está nos três lugares: mudou uma, mude as três.
+- O `/r/` leva todo mundo pro destino do mesmo jeito; só não conta o clique. O registro do quiz não guarda o navegador, então
+  os dias até 18/12/2026 ficam com o número inflado. `test/acesso-falso.test.js`.
+
 ### Regras de tráfego (10/11/2026)
 
 `regras-trafego.js` (servidor) + Análise de tráfego › aba ⚡ Regras, Projetos › Regras (só as do projeto; as regras antigas da Utmify ficam recolhidas embaixo) e o botão ⚡ na tabela Por Campanha. Só Dono e Gestor de Tráfego (`authMeta`). "Nestes itens, se estas condições baterem, faça isto, neste horário": pausar, ativar, mudar orçamento (% com teto/piso, só BRL e diário) ou só avisar.

@@ -297,7 +297,33 @@ function montar(raiz, quiz, op){
 
   function telas(){ return (quiz && quiz.telas) || []; }
   function perfis(){ return (quiz && quiz.perfis) || []; }
-  function emitir(tipo, dados){ if (vivo && typeof op.enviar === 'function'){ try { op.enviar(tipo, dados || {}); } catch (e) {} } }
+  // Pré-carregamento (18/12/2026): o Instagram abre a página sozinho, sem clique (marca " NW/7" ou " NV/7" no fim do
+  // navegador). Contava como pessoa e, parada, ainda ia pra oferta pelo tempo. Nada sai até o primeiro toque; se a
+  // pessoa tocar, os avisos guardados saem na ordem e tudo segue normal.
+  var janela = doc.defaultView, nav = (janela && janela.navigator) || {};
+  var filaPre = (vivo && (doc.prerendering || /(?:Instagram|FBA[NV]|FB_IAB).* N[A-Z]\/\d+/.test(nav.userAgent || ''))) ? [] : null;
+  var EV_PRE = ['pointerdown', 'touchstart', 'mousedown', 'keydown'];
+  function largarPre(){
+    EV_PRE.forEach(function(ev){ janela.removeEventListener(ev, soltarPre, true); });
+    doc.removeEventListener('prerenderingchange', soltarPre); doc.removeEventListener('visibilitychange', aoAparecer);
+  }
+  function soltarPre(){
+    if (!filaPre) return;
+    var f = filaPre; filaPre = null; largarPre();
+    f.forEach(function(x){ emitir(x[0], x[1]); });
+    armarSaida();
+  }
+  function aoAparecer(){ if (doc.visibilityState === 'visible') soltarPre(); }
+  if (filaPre){
+    EV_PRE.forEach(function(ev){ janela.addEventListener(ev, soltarPre, true); });
+    if (doc.prerendering) doc.addEventListener('prerenderingchange', soltarPre);
+    else if (doc.visibilityState === 'hidden') doc.addEventListener('visibilitychange', aoAparecer);
+  }
+  function emitir(tipo, dados){
+    if (!vivo || typeof op.enviar !== 'function') return;
+    if (filaPre){ filaPre.push([tipo, dados]); return; }
+    try { op.enviar(tipo, dados || {}); } catch (e) {}
+  }
   function limparTimers(){ st.timers.forEach(clearTimeout); st.timers = []; if (st.raf) cancelAnimationFrame(st.raf); st.raf = 0; }
   function acharBloco(id){
     var ts = telas();
@@ -762,7 +788,7 @@ function montar(raiz, quiz, op){
     setTimeout(function(){ win.location.replace(url); }, 80);
   }
   function armarSaida(){
-    if (!segSaida || saiu || destruido) return;
+    if (!segSaida || saiu || destruido || filaPre || !ligouSaida) return;
     clearTimeout(tSaida);
     tSaida = setTimeout(function(){ sair('tempo'); }, segSaida * 1000);
   }
@@ -798,6 +824,7 @@ function montar(raiz, quiz, op){
     urlDestino: urlDestino,
     destruir: function(){
       destruido = true; limparTimers(); clearInterval(tick); clearTimeout(tSaida);
+      if (filaPre){ filaPre = null; largarPre(); }
       if (ligouSaida){
         EV_MEXER.forEach(function(ev){ win.removeEventListener(ev, aoMexer); });
         win.removeEventListener('scroll', armarSaida); win.removeEventListener('popstate', aoVoltarNavegador);
