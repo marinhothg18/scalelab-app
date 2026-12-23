@@ -268,6 +268,7 @@ function lerAnuncioMcp(a) {
 const CAMPOS_FUNIL = ['preco', 'ancoragem', 'parcelamento', 'lote', 'promessa', 'formato_oferta', 'video', 'checkout', 'bonus', 'rastreio'];
 // video_*: regra do Thiago (19/11) pra o que entra no acervo: só baixa o vídeo do criativo no ar há video_min_dias ou mais OU com
 // video_min_copias anúncios ou mais (o "N anúncios usam esse criativo" do Facebook, somado), no máximo video_teto por biblioteca a cada coleta
+// (video_teto_ouro nas com estrela, pedido dele em 22/12)
 const REGRAS_PADRAO = { avisar_criativo_novo_em_ouro: true, biblioteca_nova_min_anuncios: 30, multiplicador_escala: 3, horario_rotina: '08:40',
   video_min_dias: 7, video_min_copias: 5, video_teto: 10 };   // 7 dias: ajuste do Thiago em 19/11 ("rodando há 7 dias ou mais")
 function criarNucleo(o) {
@@ -383,7 +384,13 @@ function criarNucleo(o) {
       palavras ? JSON.stringify(palavras) : n.palavras, t, n.id);
     return nichoPub(q('SELECT * FROM spy_nicho WHERE id=?').get(n.id));
   }
-  function regras() { const r = q('SELECT dados FROM spy_regras WHERE empresa=?').get(EMP); return Object.assign({}, REGRAS_PADRAO, (r && json(r.dados)) || {}); }
+  function regras() {
+    const l = q('SELECT dados FROM spy_regras WHERE empresa=?').get(EMP), r = Object.assign({}, REGRAS_PADRAO, (l && json(l.dados)) || {});
+    if (r.video_teto_ouro == null) r.video_teto_ouro = Math.max(10, r.video_teto);   // nunca escolhido: 10, sem ficar abaixo das outras
+    return r;
+  }
+  // quantos vídeos novos esta biblioteca baixa por vez: as com estrela (ouro) têm o seu número
+  const tetoDaBib = (rg, b) => b && b.ouro ? rg.video_teto_ouro : rg.video_teto;
   function salvarRegras(d) {
     const r = regras();
     if (d.avisar_criativo_novo_em_ouro !== undefined) r.avisar_criativo_novo_em_ouro = !!d.avisar_criativo_novo_em_ouro;
@@ -395,6 +402,7 @@ function criarNucleo(o) {
     if (d.video_min_dias !== undefined && num(d.video_min_dias, 0, 3650) !== null) r.video_min_dias = num(d.video_min_dias, 0, 3650);
     if (d.video_min_copias !== undefined && num(d.video_min_copias, 0, 10000) !== null) r.video_min_copias = num(d.video_min_copias, 0, 10000);
     if (d.video_teto !== undefined && num(d.video_teto, 1, 150) !== null) r.video_teto = num(d.video_teto, 1, 150);
+    if (d.video_teto_ouro !== undefined && num(d.video_teto_ouro, 1, 150) !== null) r.video_teto_ouro = num(d.video_teto_ouro, 1, 150);
     q('INSERT INTO spy_regras (empresa, dados) VALUES (?,?) ON CONFLICT(empresa) DO UPDATE SET dados=excluded.dados').run(EMP, JSON.stringify(r));
     return r;
   }
@@ -485,7 +493,7 @@ function criarNucleo(o) {
   // o que baixar desta biblioteca agora: quem cumpre a regra, os mais antigos no ar primeiro e depois os com mais cópias, até o teto.
   // "Baixar este" entra sempre e não conta no teto. Quem já falhou 3 vezes só volta pelo botão (forcar); o que o Facebook disse que saiu do ar, nem assim.
   function selecaoDeVideos(bibId, forcar) {
-    const rg = regras(), agoraMs = agora();
+    const rg = regras(), agoraMs = agora(), teto = tetoDaBib(rg, bibRow(bibId));
     const cs = q(`SELECT c.*, (SELECT a.ad_archive_id FROM spy_anuncio a JOIN spy_anuncio_bib ab ON ab.ad_archive_id=a.ad_archive_id
         WHERE a.criativo_id=c.id AND ab.biblioteca_id=? AND ab.ativo=1 ORDER BY a.visto_ultima_vez_em DESC, a.ad_archive_id LIMIT 1) ad_bib
       FROM spy_criativo c WHERE c.mesclado_em IS NULL AND c.tipo<>'texto' AND c.midia_status IN ('sem_link','pendente','aguardando','erro')
@@ -501,9 +509,9 @@ function criarNucleo(o) {
       (c.regra === 'pedido' ? pedidos : cumprem).push(c);
     }
     cumprem.sort((x, y) => y.dias - x.dias || (y.anuncios_ativos || 0) - (x.anuncios_ativos || 0) || String(x.ad_bib || '').localeCompare(String(y.ad_bib || '')));
-    const escolhidos = pedidos.concat(cumprem.slice(0, rg.video_teto));
+    const escolhidos = pedidos.concat(cumprem.slice(0, teto));
     return { buscar: escolhidos.filter(precisaLink).map(c => ({ cid: c.id, ad: c.ad_bib })), baixar: escolhidos.filter(c => !precisaLink(c)).map(c => c.id),
-      abaixo_da_regra: abaixo, esperando: Math.max(0, cumprem.length - rg.video_teto) };
+      abaixo_da_regra: abaixo, esperando: Math.max(0, cumprem.length - teto) };
   }
   function paraBuscar(bibId, forcar) { return selecaoDeVideos(bibId, forcar).buscar; }
   // o link chegou: grava no anúncio, junta pelo mesmo arquivo e manda baixar
@@ -582,9 +590,9 @@ function criarNucleo(o) {
     const fila = sel.baixar.concat(paraTranscrever(bibId));
     if (fila.length) enfileirar(fila);
     const b = sel.buscar.length ? buscarVideos(bibId, false, sel.buscar) : { ok: true, a_buscar: 0 };
-    return { na_fila: sel.baixar.length, a_buscar: b.a_buscar || 0, motivo: b.ok ? '' : b.motivo, abaixo_da_regra: sel.abaixo_da_regra, esperando: sel.esperando, regra: regraTexto() };
+    return { na_fila: sel.baixar.length, a_buscar: b.a_buscar || 0, motivo: b.ok ? '' : b.motivo, abaixo_da_regra: sel.abaixo_da_regra, esperando: sel.esperando, regra: regraTexto(bibId) };
   }
-  const regraTexto = () => { const rg = regras(); return 'no ar há ' + rg.video_min_dias + ' dias ou mais, ou com ' + rg.video_min_copias + ' cópias ou mais; até ' + rg.video_teto + ' por biblioteca a cada coleta'; };
+  const regraTexto = bibId => { const rg = regras(); return 'no ar há ' + rg.video_min_dias + ' dias ou mais, ou com ' + rg.video_min_copias + ' cópias ou mais; até ' + tetoDaBib(rg, bibRow(bibId)) + ' por biblioteca a cada coleta'; };
   // "Baixar este": passa por cima da regra e do teto
   function pedirVideo(cid0) {
     const cid = resolver(cid0);
@@ -1242,7 +1250,7 @@ function criarNucleo(o) {
     return { biblioteca: bibPub(b), kpis: { ads_ativos: b.ads_ativos || 0, criativos: ativos.length, familias: fam.size,
       mais_antigo_dias: ativos.length ? Math.max.apply(null, ativos.map(c => c.dias_no_ar || 0)) : null },
       serie: serieDe(bibId, 31), dominios: dom, destinos, paginas, funil_id: funil ? funil.id : null, processamento: proc, criativos, anuncios, raiox: raioxDe(criativos, diaBR(agoraMs)),
-      busca: Object.assign(estadoBusca(), { desta: busca.bib === bibId }), regra_video: (rg => ({ video_min_dias: rg.video_min_dias, video_min_copias: rg.video_min_copias, video_teto: rg.video_teto, texto: regraTexto() }))(regras()) };
+      busca: Object.assign(estadoBusca(), { desta: busca.bib === bibId }), regra_video: (rg => ({ video_min_dias: rg.video_min_dias, video_min_copias: rg.video_min_copias, video_teto: tetoDaBib(rg, b), texto: regraTexto(bibId) }))(regras()) };
   }
   function detalheCriativo(cid0) {
     const agoraMs = agora(), cid = resolver(cid0);
@@ -1472,7 +1480,7 @@ function semente(N) {
 // ══════════════════════════════════════════════
 const FERRAMENTAS = [
   { name: 'spy_ler_regras',
-    description: 'Spy de anúncios: o que a rotina deve olhar. Nichos ativos com país, palavras-chave e mínimo de anúncios pra virar biblioteca, as regras de alerta, o horário da rotina, a regra dos vídeos (video_min_dias, video_min_copias, video_teto: o servidor só baixa o vídeo do criativo no ar há mais tempo ou com mais cópias, por isso mande sempre a quantidade) e as bibliotecas ouro (verificadas todo dia), com o link de cada uma na Biblioteca de Anúncios. Devolve JSON.',
+    description: 'Spy de anúncios: o que a rotina deve olhar. Nichos ativos com país, palavras-chave e mínimo de anúncios pra virar biblioteca, as regras de alerta, o horário da rotina, a regra dos vídeos (video_min_dias, video_min_copias, video_teto e, nas ouro, video_teto_ouro: o servidor só baixa o vídeo do criativo no ar há mais tempo ou com mais cópias, por isso mande sempre a quantidade) e as bibliotecas ouro (verificadas todo dia), com o link de cada uma na Biblioteca de Anúncios. Devolve JSON.',
     inputSchema: { type: 'object', properties: {} } },
   { name: 'spy_listar_bibliotecas',
     description: 'Spy: as bibliotecas cadastradas (página, domínio ou palavra) com status, ouro, nicho, anúncios ativos, última coleta, o link pra abrir no Chrome e os ad_archive_id já conhecidos (no ar). Use antes de coletar: mande o anúncio inteiro só dos ids novos. Devolve JSON.',
@@ -1497,7 +1505,8 @@ const FERRAMENTAS = [
     inputSchema: { type: 'object', properties: {
       video_min_dias: { type: 'number', description: 'Baixa o vídeo do criativo no ar há esse tanto de dias ou mais (0 = todos). Padrão 7' },
       video_min_copias: { type: 'number', description: 'Ou com esse tanto de anúncios usando o mesmo criativo ou mais (0 = todos). Padrão 5' },
-      video_teto: { type: 'number', description: 'No máximo esse tanto de vídeos novos por biblioteca a cada coleta (os mais antigos no ar primeiro, depois os com mais cópias). Padrão 10' },
+      video_teto: { type: 'number', description: 'No máximo esse tanto de vídeos novos por biblioteca a cada coleta (os mais antigos no ar primeiro, depois os com mais cópias). Padrão 10. Vale pras que não são ouro' },
+      video_teto_ouro: { type: 'number', description: 'O mesmo limite, só pras bibliotecas ouro (com estrela). Padrão 10' },
       avisar_criativo_novo_em_ouro: { type: 'boolean' }, biblioteca_nova_min_anuncios: { type: 'number' },
       multiplicador_escala: { type: 'number', description: 'Avisa quando os anúncios de um criativo multiplicam por isso em 7 dias' },
       horario_rotina: { type: 'string', description: 'HH:MM, horário de Fortaleza' } } } },
@@ -1963,9 +1972,9 @@ module.exports = function montarSpy(d) {
       const r = N.registrarColeta(String(a.biblioteca_id || ''), a, por);
       const ap = aposColeta(r.biblioteca_id);
       r.videos_na_fila = ap.na_fila; r.videos_a_buscar = ap.a_buscar; r.videos_abaixo_da_regra = ap.abaixo_da_regra || 0; r.videos_esperando_teto = ap.esperando || 0;
-      r.regra_videos = N.regraTexto();
+      r.regra_videos = N.regraTexto(r.biblioteca_id);
       if (ap.a_buscar) r.aviso_videos = 'O servidor vai buscar no Facebook, um por um, o vídeo de ' + ap.a_buscar + ' criativo(s) que cumprem a regra. Não precisa mandar link.';
-      if (ap.abaixo_da_regra) r.aviso_regra = ap.abaixo_da_regra + ' criativo(s) ficaram sem o vídeo por estarem abaixo da regra (' + N.regraTexto() + '). Entram sozinhos quando cumprirem; mande sempre o "N anúncios usam esse criativo" em quantidade.';
+      if (ap.abaixo_da_regra) r.aviso_regra = ap.abaixo_da_regra + ' criativo(s) ficaram sem o vídeo por estarem abaixo da regra (' + N.regraTexto(r.biblioteca_id) + '). Entram sozinhos quando cumprirem; mande sempre o "N anúncios usam esse criativo" em quantidade.';
       if (!midia) r.aviso_midia = 'O armazenamento dos vídeos (R2) não está ligado: os anúncios foram gravados, os vídeos esperam.';
       return J(r);
     }

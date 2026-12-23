@@ -252,7 +252,7 @@ test('rodada, busca na fala, mercado, nichos e regras', () => {
   assert.strictEqual(N.salvarNicho({ nome: 'Odonto', pais: 'br' }).pais, 'BR');
   assert.throws(() => N.salvarNicho({}), /nome/);
   assert.deepStrictEqual(N.salvarRegras({ multiplicador_escala: 4, horario_rotina: '07:40' }), { avisar_criativo_novo_em_ouro: true, biblioteca_nova_min_anuncios: 30, multiplicador_escala: 4, horario_rotina: '07:40',
-    video_min_dias: 0, video_min_copias: 5, video_teto: 10 });
+    video_min_dias: 0, video_min_copias: 5, video_teto: 10, video_teto_ouro: 10 });
   assert.strictEqual(N.salvarRegras({ horario_rotina: '25:99' }).horario_rotina, '07:40', 'horário inválido não entra');
 });
 
@@ -305,7 +305,7 @@ test('regra dos vídeos: só baixa quem está no ar há mais tempo ou tem mais c
   const esperar = async () => { for (let i = 0; i < 400 && (Nr.estadoBusca().rodando || Nr.fila().fila || Nr.fila().rodando); i++) await new Promise(x => setTimeout(x, 25)); };
   assert.deepStrictEqual([Nr.regras().video_min_dias, Nr.regras().video_min_copias, Nr.regras().video_teto], [7, 5, 10], 'o padrão: 7 dias, 5 cópias, 10 por coleta');
   Nr.salvarRegras({ video_teto: 3 });
-  const b = Nr.criarBiblioteca({ tipo: 'dominio', referencia: 'regra.com.br' }).biblioteca;
+  const b = Nr.criarBiblioteca({ tipo: 'dominio', referencia: 'regra.com.br', ouro: false }).biblioteca;
   const a = (id, ini, qtd) => ({ ad_archive_id: id, page_id: '1', page_name: 'P', copy: 'copy ' + id, inicio_veiculacao: dia(ini), quantidade: qtd || 1 });
   // 601..603 no ar há 30/20/15 dias; 604 só 2 dias mas com 6 cópias; 605 e 606 novos e com poucas cópias (abaixo da regra)
   Nr.registrarColeta(b.id, { completa: true, anuncios: [a('601', 30), a('602', 20), a('603', 15), a('604', 2, 6), a('605', 3), a('606', 1, 2)] });
@@ -345,6 +345,32 @@ test('regra dos vídeos: só baixa quem está no ar há mais tempo ou tem mais c
   // os números ficam nos limites
   assert.deepStrictEqual((({ video_min_dias, video_min_copias, video_teto }) => [video_min_dias, video_min_copias, video_teto])(Nr.salvarRegras({ video_min_dias: -3, video_min_copias: 'x', video_teto: 0 })), [0, 5, 1]);
   Nr.db.close();
+});
+
+test('limite de vídeos: as com estrela (ouro) baixam até 10 por vez, as outras seguem o limite geral', () => {
+  const Ne = Spy.criarNucleo({ dir: fs.mkdtempSync(path.join(dir, 'ne-')), agora: () => Date.parse('2026-12-22T15:00:00Z'), midia: Spy.midiaDisco(path.join(dir, 'me')), tmpDir: path.join(dir, 'tmpe'), baixarQualquer: true,
+    buscador: { disponivel: () => true, buscar: async ids => ({ tentados: ids.length }) } });
+  // como está no ar: o limite geral salvo em 5 antes de existir o das com estrela
+  Ne.q("INSERT INTO spy_regras (empresa, dados) VALUES ('tmx', ?) ON CONFLICT(empresa) DO UPDATE SET dados=excluded.dados").run(JSON.stringify({ video_teto: 5 }));
+  assert.deepStrictEqual([Ne.regras().video_teto, Ne.regras().video_teto_ouro], [5, 10]);
+  const nova = (ref, ouro, n0) => {
+    const b = Ne.criarBiblioteca({ tipo: 'dominio', referencia: ref, ouro }).biblioteca;
+    Ne.registrarColeta(b.id, { completa: true, anuncios: Array.from({ length: 13 }, (_, i) => ({ ad_archive_id: String(n0 + i), page_id: '1', page_name: 'P', copy: 'copy ' + (n0 + i), inicio_veiculacao: '2026-11-10', quantidade: 1 })) });
+    return b.id;
+  };
+  const ouro = nova('ouro.com.br', true, 8100), comum = nova('comum.com.br', false, 8200);
+  const conta = id => { const s = Ne.selecaoDeVideos(id); return [s.buscar.length, s.esperando]; };
+  assert.deepStrictEqual([conta(ouro), conta(comum)], [[10, 3], [5, 8]]);
+  assert.match(Ne.regraTexto(ouro), /até 10 /);
+  assert.deepStrictEqual([Ne.detalheBiblioteca(ouro).regra_video.video_teto, Ne.detalheBiblioteca(comum).regra_video.video_teto], [10, 5], 'a tela mostra o limite daquela biblioteca');
+  Ne.mudarBiblioteca(comum, { ouro: true });
+  assert.deepStrictEqual(conta(comum), [10, 3], 'ganhou a estrela: já vale 10');
+  Ne.salvarRegras({ video_teto_ouro: 12 });
+  assert.deepStrictEqual([conta(ouro), Ne.regras().video_teto], [[12, 1], 5], 'mudar um não mexe no outro');
+  assert.strictEqual(Ne.salvarRegras({ video_teto_ouro: 0 }).video_teto_ouro, 1);
+  Ne.q('UPDATE spy_regras SET dados=?').run(JSON.stringify({ video_teto: 40 }));
+  assert.strictEqual(Ne.regras().video_teto_ouro, 40, 'quem já usa um limite maior não perde nas com estrela');
+  Ne.db.close();
 });
 
 test('o Facebook pedindo login: a busca para e avisa', async () => {
