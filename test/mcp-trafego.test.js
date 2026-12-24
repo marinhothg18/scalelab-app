@@ -143,7 +143,7 @@ test('a chave do projeto só lista as ferramentas de tráfego, sem escolher proj
   ['listar_projetos', 'listar_arquivos', 'campanhas_da_meta', 'analise_da_campanha'].forEach(n => assert.ok(todas.includes(n), n));
 });
 
-// 24/12: a permissão foi ligada no token errado e ninguém tinha como saber qual
+// 24/12: o Claude só recebia "este token só lê" e ninguém tinha como saber qual
 // dos tokens a conexão usava. A frase agora diz o nome e os 16 primeiros caracteres,
 // que é o que a tela de Acesso por API mostra, pra bater linha com linha.
 test('a chave que só lê se identifica: nome e começo do token', async () => {

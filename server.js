@@ -25843,7 +25843,7 @@ function _mcpAutenticar(req) {
 
 // Quem está perguntando "qual token é esse?": a tela lista nome e os 16 primeiros
 // caracteres, então a resposta sai nos dois, pra bater linha com linha sem adivinhar.
-// Em 24/12 a permissão foi ligada no token errado e levou três conversas pra achar.
+// Em 24/12 o Claude só recebia "este token só lê", sem como saber qual token a conexão usava.
 function _mcpQualChave(tk) {
   if (!tk) return 'desta conexão';
   const nome = String(tk.nome || '').trim();
