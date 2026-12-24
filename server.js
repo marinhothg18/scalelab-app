@@ -25841,6 +25841,16 @@ function _mcpAutenticar(req) {
   return achado;
 }
 
+// Quem está perguntando "qual token é esse?": a tela lista nome e os 16 primeiros
+// caracteres, então a resposta sai nos dois, pra bater linha com linha sem adivinhar.
+// Em 24/12 a permissão foi ligada no token errado e levou três conversas pra achar.
+function _mcpQualChave(tk) {
+  if (!tk) return 'desta conexão';
+  const nome = String(tk.nome || '').trim();
+  const pv = String(tk.preview || '').trim();
+  if (nome && pv) return '"' + nome + '" (' + pv + ')';
+  return nome ? '"' + nome + '"' : pv ? 'que começa com ' + pv : 'desta conexão';
+}
 const _mcpDia = v => new Date(Date.now() - 3 * 3600000 - v * 86400000).toISOString().slice(0, 10);
 function _mcpPeriodo(a) {
   a = a || {};
@@ -26359,7 +26369,7 @@ async function _mcpMeta(nome, a, tk) {
       ' · gasto hoje ' + _mcpBrl(c.hoje) + ', ' + (c.vh || 0) + ' vendas, ' + _mcpBrl(c.fh || 0) + ', ROAS ' + _mcpRoas(c.fh || 0, c.hoje) +
       ' · gasto em 3 dias ' + _mcpBrl(c.g3) + ', ' + (c.v3 || 0) + ' vendas, ' + _mcpBrl(c.f3 || 0) + ', ROAS ' + _mcpRoas(c.f3 || 0, c.g3) + ' · compras na Meta em 3 dias ' + c.compras)).join('\n') +
       (_mcpSoTrafego(tk) ? '\n\nPara ver uma campanha a fundo (dia a dia, hora a hora, conjuntos e anúncios), use analise_da_campanha com o id. Esta chave só lê.'
-        : '\n\nPara ver uma campanha a fundo, use analise_da_campanha com o id.' + (tk.podeMeta ? '' : ' Este token só lê. Para o Claude pausar, ativar ou mudar orçamento, a Diretoria liga "Pode mexer na Meta" no token em Configurações › Conexões › Acesso por API.'));
+        : '\n\nPara ver uma campanha a fundo, use analise_da_campanha com o id.' + (tk.podeMeta ? '' : ' Este token só lê. Para o Claude pausar, ativar ou mudar orçamento, a Diretoria liga "Pode mexer na Meta" em Configurações › Conexões › Acesso por API, na linha ' + _mcpQualChave(tk) + '.'));
   }
   if (nome === 'estrutura_da_campanha') {
     const e = await _metaEstrutura(a.campanha), c = e.campanha;
@@ -26837,7 +26847,7 @@ app.post('/mcp', express.json({ limit: '1mb' }), async (req, res) => {
         instructions: _mcpSoTrafego(tk)
           ? 'Tráfego do projeto ' + tk.projeto + ' ' + quem + ': investimento, vendas, faturamento, ROAS, as campanhas da Meta com a análise de cada uma, os anúncios e as vendas recentes. ' +
             'Esta chave só lê e só abre esse projeto: se pedirem outro projeto, arquivos, funis, VSL ou mudanças na Meta, explique que esta chave não abre isso. Todos os valores em reais e as datas no fuso de Brasília.'
-          : 'Dados da operação ' + quem + ': vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. ' + (tk.podeMeta ? 'Este token também pausa, ativa e muda orçamento na Meta: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar.' : 'Somente leitura.') +
+          : 'Dados da operação ' + quem + ': vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. ' + (tk.podeMeta ? 'Este token também pausa, ativa e muda orçamento na Meta: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar.' : 'Somente leitura: a chave em uso é ' + _mcpQualChave(tk) + ', e é nessa linha que a Diretoria liga "Pode mexer na Meta".') +
           ' Exceção: no Spy de anúncios (ferramentas spy_*) você grava o que leu na Biblioteca de Anúncios (coletas, funis, rodadas), etiquetas, bibliotecas e nichos.' + ' Todos os valores em reais e as datas no fuso de Brasília.' } });
     }
     if (metodo.indexOf('notifications/') === 0) return res.status(202).end();

@@ -143,6 +143,23 @@ test('a chave do projeto só lista as ferramentas de tráfego, sem escolher proj
   ['listar_projetos', 'listar_arquivos', 'campanhas_da_meta', 'analise_da_campanha'].forEach(n => assert.ok(todas.includes(n), n));
 });
 
+// 24/12: a permissão foi ligada no token errado e ninguém tinha como saber qual
+// dos tokens a conexão usava. A frase agora diz o nome e os 16 primeiros caracteres,
+// que é o que a tela de Acesso por API mostra, pra bater linha com linha.
+test('a chave que só lê se identifica: nome e começo do token', async () => {
+  const r = await ferramenta(chaveTudo, 'campanhas_da_meta', {});
+  assert.ok(!r.falhou, r.texto);
+  assert.match(r.texto, /Este token só lê/);
+  assert.match(r.texto, /na linha "Claude do Thiago" \(/);
+  assert.ok(r.texto.includes(chaveTudo.substring(0, 16) + '...'), 'tem que mostrar o mesmo preview da tela');
+  // o token inteiro nunca sai na resposta
+  assert.ok(!r.texto.includes(chaveTudo), 'não pode vazar o token inteiro');
+  // e as instruções da conexão dizem a mesma coisa, pra aparecer já ao conectar
+  const ini = await mcp(chaveTudo, 'initialize', {});
+  assert.match(ini.result.instructions, /a chave em uso é "Claude do Thiago"/);
+  assert.ok(!ini.result.instructions.includes(chaveTudo), 'não pode vazar o token inteiro');
+});
+
 test('campanhas: só as do projeto da chave, com as vendas da SCALROI', async () => {
   const r = await ferramenta(chaveConcurso, 'campanhas_da_meta', {});
   assert.ok(!r.falhou, r.texto);
