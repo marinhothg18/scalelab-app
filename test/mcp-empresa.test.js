@@ -149,6 +149,19 @@ test('cada empresa tem o próprio MCP e a própria API v1', async (t) => {
     assert.strictEqual(fora.dados.error.code, -32602);
   });
 
+  // as travas de 25/12/2026 (um projeto só, 25% por dia, lance) são do Claude da TMX: aqui a permissão continua como era
+  await t.test('a permissão da Meta na empresa continua sem projeto e sem mudar lance', async () => {
+    const id = (await chamar('GET', '/api/tokens/list', { token: ctx.tokA })).dados[0].id;
+    const ligar = meta => chamar('POST', '/api/tokens/permissao/' + id, { token: ctx.tokA, corpo: { meta } });
+    assert.deepStrictEqual((await ligar(true)).dados, { ok: true, podeMeta: true });
+    const fs2 = (await mcp(ctx.endA.mcp, ctx.apiA, 'tools/list')).dados.result.tools;
+    assert.match(fs2.find(f => f.name === 'mudar_orcamento').description, /até o dobro ou até a metade/);
+    assert.ok(!fs2.some(f => f.name === 'mudar_lance'));
+    assert.doesNotMatch(JSON.stringify(fs2), /25%/);
+    assert.doesNotMatch((await mcp(ctx.endA.mcp, ctx.apiA, 'initialize')).dados.result.instructions, /projeto em que este token|lance/);
+    await ligar(false);
+  });
+
   await t.test('tools/call devolve só os dados de A', async () => {
     const proj = textoDe(await mcp(ctx.endA.mcp, ctx.apiA, 'tools/call', { name: 'listar_projetos', arguments: {} }));
     assert.match(proj, /Funil da A/);

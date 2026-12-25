@@ -1705,6 +1705,7 @@ app.get('/api/tokens/list', authTokensApi, (req, res) => {
     ultimoUso: t.ultimoUso,
     totalReqs: t.totalReqs || 0,
     podeMeta: !!t.podeMeta,
+    metaProjeto: t.metaProjeto || null,
     escopo: t.escopo || 'tudo',
     projeto: t.projeto || null
   }));
@@ -1712,19 +1713,29 @@ app.get('/api/tokens/list', authTokensApi, (req, res) => {
 });
 // os projetos que podem ganhar uma chave só do tráfego
 app.get('/api/tokens/projetos', authTokensApi, (req, res) => {
-  res.json({ ok: true, projetos: _mcpProjetosTrafego(readDB()) });
+  const db = readDB();
+  // projetosMeta: os que têm conta da Meta ligada, que são os que o Claude pode mexer
+  res.json({ ok: true, projetos: _mcpProjetosTrafego(db), projetosMeta: _metaProjetosDaFonte(db) });
 });
-// Liga ou desliga o token para o Claude pausar, ativar e mudar orçamento na Meta (sem isso o token só lê)
+// Liga ou desliga o token para o Claude pausar, ativar e mudar orçamento na Meta (sem isso o token só lê).
+// Na TMX a permissão é sempre de um projeto só (25/12/2026, pedido do Thiago): fora dele o Claude lê, mas não mexe.
 app.post('/api/tokens/permissao/:id', authTokensApi, (req, res) => {
   const id = parseInt(req.params.id), meta = !!(req.body && req.body.meta === true);
   const db = readDB();
   const token = (db.api_tokens || []).find(t => t.id === id && t.ativo);
   if (!token) return res.status(404).json({ error: 'Token não encontrado ou revogado.' });
   if (meta && token.escopo === 'trafego') return res.status(400).json({ error: 'A chave só do tráfego só lê. Pra o Claude mexer na Meta, use uma chave completa.' });
+  let projeto = null;
+  if (meta && SOU_TMX) {
+    const pj = String((req.body || {}).projeto || '').trim();
+    projeto = _metaProjetosDaFonte(db).find(p => _nrm(p) === _nrm(pj)) || null;
+    if (!projeto) return res.status(400).json({ error: pj ? 'O projeto "' + pj + '" não tem conta da Meta ligada. Ligue as contas dele em Projetos › Integrações.' : 'Escolha o projeto em que o Claude pode mexer. Se a tela não mostrou a lista, recarregue a página.' });
+  }
   token.podeMeta = meta;
-  audit(db, meta ? 'api_token_meta_ligado' : 'api_token_meta_desligado', { tokenId: token.id, nome: token.nome }, null, _userInfoFromReq(req, db));
+  if (projeto) token.metaProjeto = projeto; else delete token.metaProjeto;
+  audit(db, meta ? 'api_token_meta_ligado' : 'api_token_meta_desligado', Object.assign({ tokenId: token.id, nome: token.nome }, projeto ? { projeto } : {}), null, _userInfoFromReq(req, db));
   writeDB(db);
-  res.json({ ok: true, podeMeta: meta });
+  res.json(Object.assign({ ok: true, podeMeta: meta }, projeto ? { projeto } : {}));
 });
 
 // POST /api/tokens/revoke/:id — revoga um token
@@ -3942,6 +3953,12 @@ async function _cambioPeriodo(moeda, desde, ate) {
   }
   return out;
 }
+// O histórico da Meta manda o valor cru ou dentro de um objeto: { type:'payment_amount', currency:'USD', old_value: 352485 }
+function _metaMudCru(v) {
+  if (!v || typeof v !== 'object') return v;
+  const x = [v.new_value, v.old_value, v.value].find(y => y !== undefined && y !== null);
+  return x === undefined ? JSON.stringify(v) : x;
+}
 let _metaSyncRodando = false;
 async function _metaSincronizar(opts) {
   opts = opts || {};
@@ -4134,7 +4151,7 @@ async function _metaSincronizar(opts) {
           const em = Date.parse(a.event_time) || 0; if (!em) return;
           let ex = {}; try { ex = typeof a.extra_data === 'string' ? JSON.parse(a.extra_data) : (a.extra_data || {}); } catch (e) {}
           const val = v => {
-            if (v && typeof v === 'object') v = v.new_value !== undefined ? v.new_value : (v.value !== undefined ? v.value : JSON.stringify(v));
+            if (v && typeof v === 'object') v = _metaMudCru(v);
             if (v === undefined || v === null) return '';
             return (campo === 'orc' || campo === 'lance') && /^\d+$/.test(String(v)) ? String(emReal(Number(v) / 100, _diaBR(em))) : String(v).slice(0, 60);
           };
@@ -4258,22 +4275,24 @@ function _metaAnotarMudanca(camp, nome, campo, de, para) {
   return m;
 }
 // lido na hora: o que a tela mostra é o que está valendo na Meta agora
-async function _metaEstrutura(idBruto) {
+async function _metaEstrutura(idBruto, comLance) {
     const id = _metaSoDigitos(idBruto), perfis = _metaParaMudar(id);
     if (!id) throw _metaErroTela('Essa campanha não tem o id da Meta ainda. Espere a próxima sincronização.');
     const CAMPOS = 'id,name,status,effective_status,daily_budget,lifetime_budget';
     return _metaTentar(perfis, async cfg => {
       const [c, conjuntos, anuncios] = await Promise.all([
-        _metaGet(id, { fields: CAMPOS + ',account_id' }, cfg),
-        _metaTudo(id + '/adsets', { fields: CAMPOS, limit: '200' }, cfg, 3),
+        _metaGet(id, { fields: CAMPOS + ',account_id' + (comLance ? ',bid_strategy' : '') }, cfg),
+        _metaTudo(id + '/adsets', { fields: CAMPOS + (comLance ? ',bid_strategy,bid_amount' : ''), limit: '200' }, cfg, 3),
         _metaTudo(id + '/ads', { fields: 'id,name,status,effective_status,adset_id', limit: '500' }, cfg, 3)
       ]);
       const moeda = await _metaMoedaDaConta(c.account_id, cfg);
       const item = o => ({ id: String(o.id), nome: String(o.name || ''), status: String(o.status || ''), efetivo: String(o.effective_status || o.status || ''), orc: _metaOrc(o) });
       const porConjunto = {};
       anuncios.forEach(a => { (porConjunto[a.adset_id] = porConjunto[a.adset_id] || []).push(item(a)); });
-      return { ok: true, moeda, podeOrcamento: META_MOEDAS_ORCAMENTO.includes(moeda), campanha: item(c),
+      const r = { ok: true, moeda, podeOrcamento: META_MOEDAS_ORCAMENTO.includes(moeda), campanha: item(c),
         conjuntos: conjuntos.map(s => Object.assign(item(s), { anuncios: porConjunto[s.id] || [] })) };
+      if (comLance) { r.conta = String(c.account_id || ''); conjuntos.forEach((s, i) => { r.conjuntos[i].lance = _metaLance(s, c); }); }
+      return r;
     });
 }
 app.get('/api/meta/campanha/:id/estrutura', authMeta, async (req, res) => {
@@ -4302,8 +4321,113 @@ async function _metaMudarStatus(b, quem) {
 app.post(['/api/meta/status', '/api/meta/campanha/status'], authMeta, async (req, res) => {
   try { res.json(await _metaMudarStatus(req.body || {}, req.user)); } catch (e) { _metaResponderErro(res, e); }
 });
-// fator: o Claude só muda até o dobro ou até a metade de uma vez; a tela não tem esse limite
-async function _metaMudarOrcamento(b, quem, fator) {
+// ── Travas do Claude na Meta (25/12/2026, pedido do Thiago) ──
+// Só pra quem mexe pelo MCP da TMX. A tela, as Regras de tráfego e o MCP das empresas continuam como eram.
+// Tudo na moeda da conta: o histórico em real (camp_mudancas) anota a variação do dólar como se fosse mudança de orçamento.
+const IA_ALTA_DIA = 25, IA_LANCE_MAX = 10, IA_LANCE_HORAS = 24;   // % por dia, reais por vez, horas entre uma mudança e outra
+const _metaDin = (v, moeda) => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: moeda === 'USD' ? 'USD' : 'BRL' });
+// o que a Meta registrou de mudança na conta. Se a lista não couber, dá erro: metade do histórico não serve pra conferir limite
+async function _metaAtividades(conta, desde, cfg) {
+  let l;
+  try { l = await _metaTudo('act_' + conta + '/activities', { fields: 'event_type,event_time,object_id,extra_data', since: String(Math.floor(desde / 1000)), limit: '200' }, cfg, 15); }
+  catch (e) { e.etapa = 'ler o histórico de mudanças da conta'; throw e; }
+  if (l.length >= 3000) throw _metaErroTela('A conta teve mudanças demais para conferir o limite do Claude. Mude pela tela da SCALROI.');
+  return l.map(a => { let x = a.extra_data; try { if (typeof x === 'string') x = JSON.parse(x); } catch (e) { x = {}; }
+    return { tipo: String(a.event_type || ''), id: String(a.object_id || ''), em: Date.parse(a.event_time) || 0, extra: x || {} }; });
+}
+// as que saíram daqui (tela, regra ou Claude): valem na hora, sem esperar a Meta mostrar no histórico dela
+const _metaMudancasDaqui = (acao, ids, desde) => _listaSe(readDB().store.sl_auditlog).filter(a => a.action === acao && ids.includes(String(a.target)) && Number(a.ts) >= desde);
+// Quanto o item já subiu hoje (dia de Brasília), por qualquer caminho. Baixar não devolve o que já subiu.
+async function _metaConferirAltaDoDia(acao, id, conta, atual, novo, moeda, pct, cfg) {
+  const ini = Date.parse(_diaBR(Date.now()) + 'T00:00:00-03:00'), cent = v => Math.round(Number(v) * 100);
+  const evs = (await _metaAtividades(conta, ini, cfg)).filter(a => a.id === id && a.em >= ini && /_budget$/.test(a.tipo)).map(a => {
+    const [de, para] = [_metaMudCru(a.extra.old_value), _metaMudCru(a.extra.new_value)].map(v => /^\d+$/.test(String(v)) ? Number(v) : null);
+    if (de === null || para === null) throw _metaErroTela('O orçamento mudou hoje na Meta e não consegui ler de quanto para quanto. Para não passar do limite do dia, mude pela tela da SCALROI.');
+    return { em: a.em, de, para };
+  });
+  const daMeta = evs.slice();
+  _metaMudancasDaqui(acao, [id], ini).forEach(a => {
+    const x = { em: Number(a.ts), de: cent((a.meta || {}).de), para: cent((a.meta || {}).para) };
+    const i = daMeta.findIndex(y => y.de === x.de && y.para === x.para && Math.abs(y.em - x.em) < 10 * 60000);
+    if (i >= 0) daMeta.splice(i, 1); else evs.push(x);
+  });
+  evs.sort((a, b) => a.em - b.em);
+  const agora = cent(atual), inicio = evs.length ? evs[0].de : agora;
+  // o que está valendo e nenhum dos dois históricos mostrou ainda também conta
+  const subiu = evs.reduce((t, e) => t + Math.max(0, e.para - e.de), 0) + Math.max(0, agora - (evs.length ? evs[evs.length - 1].para : agora));
+  const cabe = Math.floor(inicio * pct / 100) - subiu;
+  if (cent(novo) - agora <= cabe) return;
+  const din = c => _metaDin(c / 100, moeda);
+  throw _metaErroTela('Pelo Claude o orçamento sobe no máximo ' + pct + '% por dia, somando todas as mudanças do dia. Começou hoje em ' + din(inicio) + (subiu ? ' e já subiu ' + din(subiu) : '') +
+    '. ' + (cabe > 0 ? 'Agora dá para ir até ' + din(agora + cabe) + '.' : 'Hoje não sobe mais.') + ' Nada foi alterado. Para subir mais, use a tela da SCALROI.');
+}
+// Limite de lance ou meta de custo: o valor mora no conjunto; a estratégia vem do conjunto ou da campanha (CBO)
+const META_LANCES = { LOWEST_COST_WITH_BID_CAP: 'limite de lance', COST_CAP: 'meta de custo' };
+function _metaLance(s, c) {
+  const tipo = META_LANCES[s.bid_strategy] || META_LANCES[(c || {}).bid_strategy];
+  return tipo && Number(s.bid_amount) > 0 ? { valor: _metaReais(s.bid_amount), tipo } : null;
+}
+// Quando o lance de cada conjunto mudou por último: { id: ms }. Mudança de lance na campanha vale pra todos os conjuntos dela.
+async function _metaLanceMudou(conta, camp, ids, desde, cfg) {
+  const m = {}, por = (id, em) => { if (em >= desde && em > (m[id] || 0)) m[id] = em; };
+  (await _metaAtividades(conta, desde, cfg)).filter(a => /bid/.test(a.tipo)).forEach(a => { if (a.id === camp) ids.forEach(id => por(id, a.em)); else if (ids.includes(a.id)) por(a.id, a.em); });
+  _metaMudancasDaqui('meta_conjunto_lance', ids, desde).forEach(a => por(String(a.target), Number(a.ts)));
+  return m;
+}
+const _metaQuando = ms => new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+// Só o Claude usa (a tela não muda lance). Na campanha, muda todos os conjuntos dela, e só se estiverem no mesmo lance.
+async function _metaMudarLance(b, quem) {
+  const nivel = ['campanha', 'conjunto'].includes(b.nivel) ? b.nivel : '', id = _metaSoDigitos(b.id), camp = nivel === 'campanha' ? id : _metaSoDigitos(b.camp);
+  const cent = v => Math.round(Number(v) * 100), valor = cent(b.valor) / 100;
+  if (!nivel || !id || !camp) throw _metaErroTela('Diga a campanha ou o conjunto.');
+  if (!(valor > 0)) throw _metaErroTela('Diga um lance maior que zero.');
+  const r = await _metaTentar(_metaParaMudar(camp), async cfg => {
+    const CAMPOS = 'id,name,effective_status,bid_strategy,bid_amount';
+    const c = await _metaGet(camp, { fields: 'id,account_id,bid_strategy' }, cfg), conta = String(c.account_id || '');
+    const itens = (nivel === 'conjunto' ? [await _metaGet(id, { fields: CAMPOS }, cfg)] : await _metaTudo(id + '/adsets', { fields: CAMPOS, limit: '200' }, cfg, 3))
+      .filter(s => !['ARCHIVED', 'DELETED'].includes(s.effective_status)).map(s => ({ id: String(s.id), nome: String(s.name || '').slice(0, 160), lance: _metaLance(s, c) }));
+    if (!itens.length || itens.some(s => !s.lance)) throw _metaErroTela((nivel === 'conjunto' ? 'Este conjunto não usa' : 'Esta campanha tem conjunto que não usa') + ' limite de lance nem meta de custo. Nada foi alterado.');
+    const atual = itens[0].lance.valor;
+    if (itens.some(s => cent(s.lance.valor) !== cent(atual))) throw _metaErroTela('Os conjuntos desta campanha estão com lances diferentes. Mude um conjunto por vez.');
+    const moeda = await _metaMoedaDaConta(conta, cfg);
+    if (!META_MOEDAS_ORCAMENTO.includes(moeda)) throw _metaErroTela('Esta conta está em ' + (moeda || 'outra moeda') + '. Mude o lance no Gerenciador de Anúncios.');
+    if (cent(b.de) !== cent(atual)) throw _metaErroTela('O lance mudou na Meta depois da leitura: agora está em ' + _metaDin(atual, moeda) + '. Leia estrutura_da_campanha de novo.', 409);
+    if (cent(valor) === cent(atual)) throw _metaErroTela('O lance já está em ' + _metaDin(atual, moeda) + '.');
+    const dif = await _metaEmReais(Math.abs(valor - atual), moeda);
+    if (dif == null) throw _metaErroTela('Sem a cotação do dólar agora não dá para conferir o limite de ' + _metaDin(IA_LANCE_MAX, 'BRL') + '. Tente de novo daqui a pouco.');
+    if (dif > IA_LANCE_MAX + 0.001) throw _metaErroTela('Pelo Claude o lance muda no máximo ' + _metaDin(IA_LANCE_MAX, 'BRL') + ' por vez, e essa mudança é de ' + _metaDin(dif, 'BRL') + '. O lance está em ' + _metaDin(atual, moeda) + '. Nada foi alterado.');
+    const mudou = await _metaLanceMudou(conta, camp, itens.map(s => s.id), Date.now() - IA_LANCE_HORAS * 3600000, cfg);
+    const ultima = Math.max(0, ...Object.values(mudou));
+    if (ultima) throw _metaErroTela('O lance mudou há menos de ' + IA_LANCE_HORAS + ' horas (' + _metaQuando(ultima) + '). Pelo Claude dá para mudar de novo a partir de ' + _metaQuando(ultima + IA_LANCE_HORAS * 3600000) + '. Nada foi alterado.');
+    const feitos = []; let falha = null;
+    for (const s of itens) {
+      try { await _metaGravar(s.id, { bid_amount: String(cent(valor)) }, cfg); feitos.push(s); }
+      catch (e) { if (!feitos.length) throw e; falha = e; break; }   // o que já mudou precisa ficar registrado
+    }
+    return { atual, moeda, tipo: itens[0].lance.tipo, feitos, total: itens.length, falha };
+  });
+  const [deReal, paraReal] = await Promise.all([_metaEmReais(r.atual, r.moeda), _metaEmReais(valor, r.moeda)]), db = readDB();
+  r.feitos.forEach(s => {
+    _metaAnotarMudanca(camp, s.nome, 'lance', deReal, paraReal);
+    audit(db, 'meta_conjunto_lance', s.id, { nome: s.nome, camp, de: r.atual, para: valor, moeda: r.moeda }, quem);
+  });
+  writeDB(db);
+  if (r.falha) throw _metaErroTela('Mudei o lance de ' + r.feitos.length + ' dos ' + r.total + ' conjuntos (' + r.feitos.map(s => s.nome).join(', ') + ') e a Meta recusou o seguinte: ' + _metaErroTxt(r.falha) + ' Confira em estrutura_da_campanha.');
+  return { ok: true, de: r.atual, valor, moeda: r.moeda, tipo: r.tipo, conjuntos: r.feitos.length };
+}
+// O item como está na Meta agora: a campanha de verdade dele, o nome e a conta (e não o que o Claude mandou)
+async function _metaAlvo(nivel, idBruto, campBruto) {
+  const id = _metaSoDigitos(idBruto);
+  if (!META_NIVEIS[nivel] || !id) throw _metaErroTela('Diga o nível (campanha, conjunto ou anuncio) e o id do item.');
+  return _metaTentar(_metaParaMudar(nivel === 'campanha' ? id : _metaSoDigitos(campBruto)), async cfg => {
+    const o = await _metaGet(id, { fields: 'id,name,account_id' + (nivel === 'campanha' ? '' : ',campaign_id') }, cfg);
+    const c = nivel === 'campanha' ? o : await _metaGet(String(o.campaign_id), { fields: 'id,name,account_id' }, cfg);
+    return { nome: String(o.name || ''), camp: String(c.id || ''), campNome: String(c.name || ''), conta: String(c.account_id || o.account_id || '') };
+  });
+}
+// ia: os limites do Claude (a tela e as regras de tráfego não passam nada e não têm limite). fator: até o dobro ou até a
+// metade de uma vez. altaDia: na subida, no lugar do dobro, a porcentagem que cabe no dia somando tudo que já subiu.
+async function _metaMudarOrcamento(b, quem, ia) {
     const nivel = ['campanha', 'conjunto'].includes(b.nivel) ? b.nivel : '', id = _metaSoDigitos(b.id), pct = Number(b.pct) || 0;
     let valor = Math.round(Number(b.valor) * 100) / 100;
     if (!nivel || !id) throw _metaErroTela('Diga a campanha ou o conjunto.');
@@ -4324,7 +4448,13 @@ async function _metaMudarOrcamento(b, quem, fator) {
       }
       // a tela manda o valor que estava mostrando: se alguém mudou nesse meio tempo, não passa por cima
       if (b.de !== undefined && Math.round(Number(b.de) * 100) !== Math.round(orc.valor * 100)) throw _metaErroTela('O orçamento mudou na Meta depois que você abriu esta tela. Abra de novo para ver o valor atual.', 409);
-      if (fator && (valor > orc.valor * fator + 0.001 || valor < orc.valor / fator - 0.001)) throw _metaErroTela('Pelo Claude o orçamento muda até o dobro ou até a metade de uma vez (hoje está em ' + orc.valor + '). Para mudar mais, use a tela da SCALROI.');
+      if (ia) {
+        const sobe = valor > orc.valor + 0.001, agora = _metaDin(orc.valor, moeda);
+        if (valor < orc.valor / ia.fator - 0.001) throw _metaErroTela(ia.altaDia ? 'Pelo Claude o orçamento baixa no máximo até a metade de uma vez (agora está em ' + agora + '). Para baixar mais, use a tela da SCALROI.'
+          : 'Pelo Claude o orçamento muda até o dobro ou até a metade de uma vez (agora está em ' + agora + '). Para mudar mais, use a tela da SCALROI.');
+        if (sobe && ia.altaDia) await _metaConferirAltaDoDia(META_NIVEIS[nivel].orc, id, String(atual.account_id || ''), orc.valor, valor, moeda, ia.altaDia, cfg);
+        else if (valor > orc.valor * ia.fator + 0.001) throw _metaErroTela('Pelo Claude o orçamento muda até o dobro ou até a metade de uma vez (agora está em ' + agora + '). Para mudar mais, use a tela da SCALROI.');
+      }
       await _metaGravar(id, { [orc.tipo === 'dia' ? 'daily_budget' : 'lifetime_budget']: String(Math.round(valor * 100)) }, cfg);
       return { orc, moeda };
     });
@@ -4364,12 +4494,12 @@ function _metaHistTexto(a) {
   if (a.action === 'integracao.meta.atualizar') return 'atualizou as contas';
   if (a.action === 'integracao.meta.puxar') return 'puxou os números';
   if (a.action === 'integracao.meta.apagar') return 'apagou os números da Meta';
-  const x = /^meta_(campanha|conjunto|anuncio)_(ativad[ao]|pausad[ao]|orcamento)$/.exec(String(a.action || ''));
+  const x = /^meta_(campanha|conjunto|anuncio)_(ativad[ao]|pausad[ao]|orcamento|lance)$/.exec(String(a.action || ''));
   if (!x) return '';
   const alvo = { campanha: 'a campanha', conjunto: 'o conjunto', anuncio: 'o anúncio' }[x[1]], nome = String(m.nome || a.target || '').replace(/\|\s*\d{10,}\s*$/, '').trim();
-  if (x[2] !== 'orcamento') return (x[2].startsWith('ativ') ? 'ativou ' : 'pausou ') + alvo + ' ' + nome;
+  if (x[2] !== 'orcamento' && x[2] !== 'lance') return (x[2].startsWith('ativ') ? 'ativou ' : 'pausou ') + alvo + ' ' + nome;
   const din = v => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: m.moeda === 'USD' ? 'USD' : 'BRL' });
-  return 'mudou o orçamento d' + alvo.slice(0, 1) + ' ' + alvo.slice(2) + ' ' + nome + ' de ' + din(m.de) + ' para ' + din(m.para);
+  return 'mudou o ' + (x[2] === 'lance' ? 'lance' : 'orçamento') + ' d' + alvo.slice(0, 1) + ' ' + alvo.slice(2) + ' ' + nome + ' de ' + din(m.de) + ' para ' + din(m.para);
 }
 app.get('/api/meta/historico', authMeta, (req, res) => {
   try {
@@ -26146,7 +26276,7 @@ const MCP_FERRAMENTAS = [
       ate: { type: 'string', description: 'Data final AAAA-MM-DD' },
       dia: { type: 'string', description: 'Dia AAAA-MM-DD para ver hora a hora (padrão: o último dia do período)' } }, required: ['campanha'] } },
   { name: 'estrutura_da_campanha', mexeMeta: true,
-    description: 'Lê na hora, na Meta, uma campanha com os conjuntos e anúncios: ids, situação e orçamento. Use antes de pausar um conjunto ou anúncio, ou de mudar orçamento.',
+    description: 'Lê na hora, na Meta, uma campanha com os conjuntos e anúncios: ids, situação, orçamento e, quando houver, o limite de lance ou a meta de custo com a data da última mudança. Use antes de pausar um conjunto ou anúncio, ou de mudar orçamento ou lance. Os valores saem na moeda da conta, que é a que vale para mudar.',
     inputSchema: { type: 'object', properties: { campanha: { type: 'string', description: 'Id da campanha na Meta' } }, required: ['campanha'] } },
   { name: 'pausar_ou_ativar', mexeMeta: true,
     description: 'Pausa ou ativa uma campanha, um conjunto ou um anúncio na Meta. Vale na hora. Antes, confirme com a pessoa o que vai mudar. Fica registrado na SCALROI com o nome deste token.',
@@ -26157,14 +26287,24 @@ const MCP_FERRAMENTAS = [
       campanha: { type: 'string', description: 'Id da campanha do conjunto ou anúncio (obrigatório para conjunto e anúncio)' },
       nome: { type: 'string', description: 'Nome do item, para o histórico' } }, required: ['nivel', 'id', 'ativo'] } },
   { name: 'mudar_orcamento', mexeMeta: true,
-    description: 'Muda o orçamento de uma campanha (CBO) ou de um conjunto (ABO) na Meta, em reais. Vale na hora. Muda até o dobro ou até a metade de uma vez. Antes, confirme o novo valor com a pessoa.',
+    description: 'Muda o orçamento de uma campanha (CBO) ou de um conjunto (ABO) na Meta. Vale na hora. Sobe no máximo ' + IA_ALTA_DIA + '% por dia, somando todas as mudanças do dia, e baixa até a metade de uma vez. Antes, confirme o novo valor com a pessoa.',
     inputSchema: { type: 'object', properties: {
       nivel: { type: 'string', enum: ['campanha', 'conjunto'] },
       id: { type: 'string', description: 'Id da campanha ou do conjunto na Meta' },
-      valor: { type: 'number', description: 'Novo orçamento em reais' },
+      valor: { type: 'number', description: 'Novo orçamento, na moeda da conta (a que aparece em estrutura_da_campanha)' },
       valor_atual: { type: 'number', description: 'O orçamento que você acabou de ler em estrutura_da_campanha. Se mudou na Meta nesse meio tempo, nada é alterado.' },
       campanha: { type: 'string', description: 'Id da campanha do conjunto (obrigatório para conjunto)' },
       nome: { type: 'string', description: 'Nome do item, para o histórico' } }, required: ['nivel', 'id', 'valor', 'valor_atual'] } },
+  // soTmx: as empresas clientes ligaram a permissão para pausar e mudar orçamento, não para mexer em lance
+  { name: 'mudar_lance', mexeMeta: true, soTmx: true,
+    description: 'Muda o limite de lance ou a meta de custo de um conjunto na Meta, ou de todos os conjuntos de uma campanha quando estão no mesmo lance. Vale na hora. Muda no máximo R$ ' + IA_LANCE_MAX + ' por vez (em conta em dólar, o equivalente) e só depois de ' + IA_LANCE_HORAS + ' horas da última mudança. Antes, confirme o novo valor com a pessoa.',
+    inputSchema: { type: 'object', properties: {
+      nivel: { type: 'string', enum: ['campanha', 'conjunto'] },
+      id: { type: 'string', description: 'Id da campanha ou do conjunto na Meta' },
+      valor: { type: 'number', description: 'Novo lance, na moeda da conta (a que aparece em estrutura_da_campanha)' },
+      lance_atual: { type: 'number', description: 'O lance que você acabou de ler em estrutura_da_campanha. Se mudou na Meta nesse meio tempo, nada é alterado.' },
+      campanha: { type: 'string', description: 'Id da campanha do conjunto (obrigatório para conjunto)' },
+      nome: { type: 'string', description: 'Nome do item, para a resposta' } }, required: ['nivel', 'id', 'valor', 'lance_atual'] } },
   { name: 'vendas_recentes',
     description: 'As últimas vendas e checkouts registrados, com anúncio e horário. É o mesmo feed "Acontecendo agora" do painel.',
     inputSchema: { type: 'object', properties: {
@@ -26180,6 +26320,9 @@ const MCP_FERRAMENTAS = [
 // hoje nenhuma lê Meu Protocolo nem módulo arquivado, então todas valem pra empresa.
 // Nas descrições, os exemplos com nome de projeto da TMX trocam por texto neutro.
 const MCP_TEXTOS_EMPRESA = {
+  // nas empresas o limite do Claude continua o de antes: até o dobro ou até a metade de uma vez
+  estrutura_da_campanha: { description: 'Lê na hora, na Meta, uma campanha com os conjuntos e anúncios: ids, situação e orçamento, na moeda da conta. Use antes de pausar um conjunto ou anúncio, ou de mudar orçamento.' },
+  mudar_orcamento: { description: 'Muda o orçamento de uma campanha (CBO) ou de um conjunto (ABO) na Meta. Vale na hora. Muda até o dobro ou até a metade de uma vez. Antes, confirme o novo valor com a pessoa.' },
   listar_arquivos: { props: { nicho: 'Parte do nome do nicho', projeto: 'Parte do nome do projeto' } },
   buscar_copy_por_ad: { description: 'Acha o doc com o roteiro de um anúncio pelo nome ou número, pela faixa de ADs cadastrada nos arquivos da Central de Arquivos, e diz o que procurar dentro dele. Entende AD216, 216, AD216.2 (Hook 2 do AD216) e remontagens como AD245.1 - AD216.2 + C153 (anúncio novo feito com o Hook 2 do AD216 e o corpo do AD153), respondendo hook e corpo separadamente. Depois, abra o link e vá ao bloco indicado. Se nenhum arquivo cobrir o número, avisa "faixa não cadastrada".' }
 };
@@ -26255,7 +26398,7 @@ function _mcpRota(fn, query, extra) {
 }
 const _mcpRoas = (f, g) => g > 0 ? (f / g).toFixed(2).replace('.', ',') + 'x' : '—';
 const _mcpDdMm = d => String(d || '').split('-').reverse().slice(0, 2).join('/');
-const _MCP_CAMPO = { orcamento: 'orçamento', orc: 'orçamento', status: 'situação', orc_conjunto: 'orçamento do conjunto', status_conjunto: 'situação do conjunto', status_anuncio: 'situação do anúncio' };
+const _MCP_CAMPO = { orcamento: 'orçamento', orc: 'orçamento', lance: 'lance', bid: 'limite de lance', status: 'situação', orc_conjunto: 'orçamento do conjunto', status_conjunto: 'situação do conjunto', status_anuncio: 'situação do anúncio' };
 async function _mcpAnaliseCampanha(a, tk) {
   const db = readDB(), pelaMeta = _gastoPelaMeta(), dele = _mcpCampanhaDaChave(tk, db);
   const per = (a.periodo || a.de) ? _mcpPeriodo(a) : _mcpPeriodo({ periodo: '7d' });
@@ -26332,7 +26475,22 @@ function _mcpNomeServidor() {
 }
 
 const _MCP_SITUACAO = { ACTIVE: 'ativa', PAUSED: 'pausada', CAMPAIGN_PAUSED: 'campanha pausada', ADSET_PAUSED: 'conjunto pausado', IN_PROCESS: 'em processamento', WITH_ISSUES: 'com problema', PENDING_REVIEW: 'em análise' };
-const _mcpOrc = o => o ? _mcpBrl(o.valor) + (o.tipo === 'dia' ? ' por dia' : ' no total') : 'sem orçamento próprio';
+// ── O Claude só mexe em campanha de um projeto (25/12/2026) ──
+// Vale na TMX: o projeto fica no token (metaProjeto) e a campanha é conferida na Meta na hora, pela conta e pelo nome dela
+// (Projetos › Integrações). Token com a permissão de antes, sem projeto, só lê até a Diretoria escolher um.
+const _mcpSoNoProjeto = tk => !SOU_TMX ? '' : tk.metaProjeto ? ' Este token só mexe nas campanhas do projeto ' + tk.metaProjeto + '; as outras, só lê.' : ' Falta escolher o projeto em que este token pode mexer: ' + _mcpOndeEscolher(tk) + '. Até lá ele só lê.';
+const _mcpOndeEscolher = tk => 'Configurações › Conexões › Acesso por API, na linha ' + _mcpQualChave(tk);
+async function _mcpAlvoDoProjeto(tk, a) {
+  if (!SOU_TMX) return null;
+  if (!tk.metaProjeto) throw _metaErroTela('Falta escolher o projeto em que este token pode mexer, em ' + _mcpOndeEscolher(tk) + '. Nada foi alterado.');
+  const alvo = await _metaAlvo(a.nivel, a.id, a.campanha), db = readDB(), pj = _metaProjDe(db, tk.metaProjeto);
+  if (!pj || !_metaDoProjetoFn(db, pj)(alvo.conta, alvo.camp, alvo.campNome))
+    throw _metaErroTela('Este token só mexe nas campanhas do projeto ' + tk.metaProjeto + ', e a campanha "' + alvo.campNome + '" não é dele pelas contas de Projetos › Integrações. Nada foi alterado.');
+  return alvo;
+}
+// uma mudança por vez: duas juntas leriam o mesmo valor de agora e passariam do limite do dia
+let _mcpFilaMeta = Promise.resolve();
+function _mcpUmaPorVez(fn) { const p = _mcpFilaMeta.then(fn); _mcpFilaMeta = p.catch(() => {}); return p; }
 async function _mcpMeta(nome, a, tk) {
   const quem = { id: 'api-' + tk.id, nome: 'Claude · token ' + tk.nome, cargo: 'API' };
   if (nome === 'campanhas_da_meta') {
@@ -26369,27 +26527,50 @@ async function _mcpMeta(nome, a, tk) {
       ' · gasto hoje ' + _mcpBrl(c.hoje) + ', ' + (c.vh || 0) + ' vendas, ' + _mcpBrl(c.fh || 0) + ', ROAS ' + _mcpRoas(c.fh || 0, c.hoje) +
       ' · gasto em 3 dias ' + _mcpBrl(c.g3) + ', ' + (c.v3 || 0) + ' vendas, ' + _mcpBrl(c.f3 || 0) + ', ROAS ' + _mcpRoas(c.f3 || 0, c.g3) + ' · compras na Meta em 3 dias ' + c.compras)).join('\n') +
       (_mcpSoTrafego(tk) ? '\n\nPara ver uma campanha a fundo (dia a dia, hora a hora, conjuntos e anúncios), use analise_da_campanha com o id. Esta chave só lê.'
-        : '\n\nPara ver uma campanha a fundo, use analise_da_campanha com o id.' + (tk.podeMeta ? '' : ' Este token só lê. Para o Claude pausar, ativar ou mudar orçamento, a Diretoria liga "Pode mexer na Meta" em Configurações › Conexões › Acesso por API, na linha ' + _mcpQualChave(tk) + '.'));
+        : '\n\nPara ver uma campanha a fundo, use analise_da_campanha com o id.' + (tk.podeMeta ? ' Os valores daqui estão em reais. Para mudar orçamento' + (SOU_TMX ? ' ou lance' : '') + ', use os de estrutura_da_campanha, que saem na moeda da conta.' + _mcpSoNoProjeto(tk) : ' Este token só lê. Para o Claude pausar, ativar ou mudar orçamento, a Diretoria abre Configurações › Conexões › Acesso por API e, na linha ' + _mcpQualChave(tk) + ', clica em "Só lê", na coluna Meta.'));
   }
   if (nome === 'estrutura_da_campanha') {
-    const e = await _metaEstrutura(a.campanha), c = e.campanha;
+    const e = await _metaEstrutura(a.campanha, SOU_TMX), c = e.campanha;
+    // na moeda da conta; em dólar, o real ao lado (a lista de campanhas mostra em real)
+    const mil = e.moeda === 'BRL' ? null : await _metaEmReais(1000, e.moeda);
+    const din = v => (META_MOEDAS_ORCAMENTO.includes(e.moeda) ? _metaDin(v, e.moeda) : v + ' ' + e.moeda) + (mil ? ' (' + _mcpBrl(v * mil / 1000) + ')' : '');
+    const orc = o => o ? din(o.valor) + (o.tipo === 'dia' ? ' por dia' : ' no total') : 'sem orçamento próprio';
+    const comLance = e.conjuntos.filter(x => x.lance), DIAS = 7;
+    let mudou = {}, leu = true;
+    if (comLance.length) {
+      try { mudou = await _metaTentar(_metaParaMudar(c.id), cfg => _metaLanceMudou(e.conta, c.id, comLance.map(x => x.id), Date.now() - DIAS * 86400000, cfg)); }
+      catch (err) { leu = false; }
+    }
+    // o histórico guardado aqui é por campanha: só diz de qual conjunto é quando ela tem um só
+    const guardada = e.conjuntos.length === 1 && _pessoas() ? Number((_q("SELECT MAX(em) em FROM camp_mudancas WHERE camp=? AND campo='lance' AND fonte IN ('meta','tmx')").get(c.id) || {}).em) || 0 : 0;
+    const lance = x => { if (!x.lance) return ''; const em = Math.max(mudou[x.id] || 0, guardada);
+      return ' · ' + x.lance.tipo + ' ' + din(x.lance.valor) + (em ? ', última mudança em ' + _metaQuando(em) : leu ? ', sem mudança nos últimos ' + DIAS + ' dias' : ', não consegui ler quando mudou'); };
     const sit = o => (_MCP_SITUACAO[o.efetivo] || o.efetivo) + (o.status !== o.efetivo ? ' (ligado: ' + (_MCP_SITUACAO[o.status] || o.status) + ')' : '');
-    return ['Campanha ' + c.nome + ' (id ' + c.id + ') · ' + sit(c) + ' · ' + _mcpOrc(c.orc) + (e.moeda !== 'BRL' ? ' · conta em ' + e.moeda : '') + (e.podeOrcamento ? '' : ' · orçamento só pelo Gerenciador (moeda da conta)')]
-      .concat(e.conjuntos.map(s => '  Conjunto ' + s.nome + ' (id ' + s.id + ') · ' + sit(s) + ' · ' + _mcpOrc(s.orc) +
+    return ['Campanha ' + c.nome + ' (id ' + c.id + ') · ' + sit(c) + ' · ' + orc(c.orc) + (e.moeda !== 'BRL' ? ' · conta em ' + e.moeda : '') + (e.podeOrcamento ? '' : ' · orçamento só pelo Gerenciador (moeda da conta)')]
+      .concat(e.conjuntos.map(s => '  Conjunto ' + s.nome + ' (id ' + s.id + ') · ' + sit(s) + ' · ' + orc(s.orc) + lance(s) +
         s.anuncios.map(x => '\n    Anúncio ' + x.nome + ' (id ' + x.id + ') · ' + sit(x)).join(''))).join('\n');
   }
-  if (nome === 'pausar_ou_ativar') {
-    if (a.nivel !== 'campanha' && !_metaSoDigitos(a.campanha)) throw new Error('para conjunto ou anúncio, informe também o id da campanha');
-    const r = await _metaMudarStatus({ nivel: a.nivel, id: a.id, ativo: a.ativo === true, camp: a.campanha, nome: a.nome }, quem);
-    return (r.status === 'ACTIVE' ? 'Ativado: ' : 'Pausado: ') + (a.nome || a.nivel + ' ' + a.id) + '. Já vale na Meta e ficou registrado na SCALROI em nome de "' + quem.nome + '".';
-  }
-  if (nome === 'mudar_orcamento') {
-    if (!(Number(a.valor_atual) > 0)) throw new Error('informe o valor_atual que você leu em estrutura_da_campanha');
-    if (a.nivel === 'conjunto' && !_metaSoDigitos(a.campanha)) throw new Error('para conjunto, informe também o id da campanha');
-    const r = await _metaMudarOrcamento({ nivel: a.nivel, id: a.id, valor: a.valor, de: a.valor_atual, camp: a.campanha, nome: a.nome }, quem, 2);
-    return 'Orçamento de ' + (a.nome || a.nivel + ' ' + a.id) + ' mudou de ' + _mcpBrl(a.valor_atual) + ' para ' + _mcpBrl(r.valor) + (r.tipo === 'dia' ? ' por dia' : ' no total') + '. Já vale na Meta e ficou registrado na SCALROI em nome de "' + quem.nome + '".';
-  }
-  return null;
+  if (a.nivel !== 'campanha' && !_metaSoDigitos(a.campanha)) throw new Error('para conjunto ou anúncio, informe também o id da campanha');
+  return _mcpUmaPorVez(async () => {
+    const alvo = await _mcpAlvoDoProjeto(tk, a), oQue = a.nome || (alvo && alvo.nome) || a.nivel + ' ' + a.id;
+    const item = { nivel: a.nivel, id: a.id, camp: (alvo && alvo.camp) || a.campanha, nome: a.nome || (alvo && alvo.nome) };
+    const fim = '. Já vale na Meta e ficou registrado na SCALROI em nome de "' + quem.nome + '".';
+    if (nome === 'pausar_ou_ativar') {
+      const r = await _metaMudarStatus(Object.assign(item, { ativo: a.ativo === true }), quem);
+      return (r.status === 'ACTIVE' ? 'Ativado: ' : 'Pausado: ') + oQue + fim;
+    }
+    if (nome === 'mudar_orcamento') {
+      if (!(Number(a.valor_atual) > 0)) throw new Error('informe o valor_atual que você leu em estrutura_da_campanha');
+      const r = await _metaMudarOrcamento(Object.assign(item, { valor: a.valor, de: a.valor_atual }), quem, { fator: 2, altaDia: SOU_TMX ? IA_ALTA_DIA : 0 });
+      return 'Orçamento de ' + oQue + ' mudou de ' + _metaDin(a.valor_atual, r.moeda) + ' para ' + _metaDin(r.valor, r.moeda) + (r.tipo === 'dia' ? ' por dia' : ' no total') + fim;
+    }
+    if (nome === 'mudar_lance') {
+      if (!(Number(a.lance_atual) > 0)) throw new Error('informe o lance_atual que você leu em estrutura_da_campanha');
+      const r = await _metaMudarLance(Object.assign(item, { valor: a.valor, de: a.lance_atual }), quem);
+      return r.tipo.charAt(0).toUpperCase() + r.tipo.slice(1) + ' de ' + oQue + ' mudou de ' + _metaDin(r.de, r.moeda) + ' para ' + _metaDin(r.valor, r.moeda) + (r.conjuntos > 1 ? ' nos ' + r.conjuntos + ' conjuntos' : '') + fim;
+    }
+    return null;
+  });
 }
 
 async function _mcpExecutar(nome, a, tk) {
@@ -26403,7 +26584,7 @@ async function _mcpExecutar(nome, a, tk) {
   }
   if (nome === 'analise_da_campanha') return _mcpAnaliseCampanha(a, tk);
   if (nome.indexOf('spy_') === 0 && typeof _spyApi !== 'undefined' && _spyApi) { const r = await _spyApi.mcp(nome, a, tk); if (r !== null) return r; }
-  if (tk && ['campanhas_da_meta', 'estrutura_da_campanha', 'pausar_ou_ativar', 'mudar_orcamento'].includes(nome)) {
+  if (tk && ['campanhas_da_meta', 'estrutura_da_campanha', 'pausar_ou_ativar', 'mudar_orcamento', 'mudar_lance'].includes(nome)) {
     try { return await _mcpMeta(nome, a, tk); }
     catch (e) { throw new Error(e.httpTela ? e.message : _metaErroTxt(e)); }
   }
@@ -26847,7 +27028,7 @@ app.post('/mcp', express.json({ limit: '1mb' }), async (req, res) => {
         instructions: _mcpSoTrafego(tk)
           ? 'Tráfego do projeto ' + tk.projeto + ' ' + quem + ': investimento, vendas, faturamento, ROAS, as campanhas da Meta com a análise de cada uma, os anúncios e as vendas recentes. ' +
             'Esta chave só lê e só abre esse projeto: se pedirem outro projeto, arquivos, funis, VSL ou mudanças na Meta, explique que esta chave não abre isso. Todos os valores em reais e as datas no fuso de Brasília.'
-          : 'Dados da operação ' + quem + ': vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. ' + (tk.podeMeta ? 'Este token também pausa, ativa e muda orçamento na Meta: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar.' : 'Somente leitura: a chave em uso é ' + _mcpQualChave(tk) + ', e é nessa linha que a Diretoria liga "Pode mexer na Meta".') +
+          : 'Dados da operação ' + quem + ': vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. ' + (tk.podeMeta ? 'Este token também pausa, ativa e muda orçamento' + (SOU_TMX ? ' e lance' : '') + ' na Meta: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar.' + _mcpSoNoProjeto(tk) : 'Somente leitura: a chave em uso é ' + _mcpQualChave(tk) + '. Para mexer na Meta, a Diretoria clica em "Só lê" nessa linha, na coluna Meta de Configurações › Conexões › Acesso por API.') +
           ' Exceção: no Spy de anúncios (ferramentas spy_*) você grava o que leu na Biblioteca de Anúncios (coletas, funis, rodadas), etiquetas, bibliotecas e nichos.' + ' Todos os valores em reais e as datas no fuso de Brasília.' } });
     }
     if (metodo.indexOf('notifications/') === 0) return res.status(202).end();

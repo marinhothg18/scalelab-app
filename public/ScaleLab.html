@@ -2450,7 +2450,7 @@ a.fn-btn{text-decoration:none;display:inline-block}
    ganha e o sufixo (%) cai pra baixo do campo em vez de ficar ao lado */
 .dz-campo>span.dz-campo-l{display:flex;align-items:center;gap:8px}
 .dz-campo-l b{font-size:13px;color:var(--text2);font-weight:600;flex:0 0 auto}
-.dz-campo input,.dz-campo textarea{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:9px;
+.dz-campo input,.dz-campo textarea,.tmx-caixa .dz-campo select{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:9px;
   padding:10px 12px;color:var(--text);font-size:13.5px;font-family:inherit;outline:none;resize:vertical}
 .dz-campo input:focus,.dz-campo textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(22,163,74,.16)}
 .dz-campo i{display:block;font-style:normal;font-size:11px;color:var(--text3);margin-top:5px;line-height:1.45}
@@ -5802,11 +5802,11 @@ body.light-mode #spy-previa{--sp-roxo:#7C3AED;--sp-verde:#16A34A}
             <code id="api-token-mcp" style="font-size:12px;word-break:break-all;color:#1F2937;background:#FEF3C7;padding:6px 10px;border-radius:6px;display:block;margin-bottom:8px;"></code>
             <button onclick="copiarApiTexto('api-token-mcp','✅ Endereço copiado! Cole no Claude, em Conectores.')" style="background:#F59E0B;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;">📋 Copiar endereço do conector</button>
           </div>
-          <div id="api-tokens-list"></div>
+          <div id="api-tokens-list" style="overflow-x:auto;"></div>
         </div>
         <div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:22px;margin-bottom:16px;">
           <div style="font-size:14px;font-weight:700;margin-bottom:6px;">🤖 Conectar no Claude (MCP)</div>
-          <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">O Claude passa a responder com os números da empresa: vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. Só leitura: pelo conector ninguém muda nada na SCALROI.</div>
+          <div style="font-size:12px;color:var(--text2);margin-bottom:12px;">O Claude passa a responder com os números da empresa: vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. O token nasce só lendo. Para o Claude mexer nas campanhas, clique em "Só lê", na coluna Meta da lista acima.</div>
           <div style="font-size:12px;color:var(--text2);margin-bottom:6px;">Endereço do conector:</div>
           <code class="tmx-url-publica" data-caminho="/mcp?token=SEU_TOKEN" style="font-size:12px;background:var(--bg3);padding:6px 10px;border-radius:6px;display:block;word-break:break-all;"></code>
           <ol style="font-size:12px;color:var(--text);margin:12px 0 0 18px;padding:0;line-height:1.7;">
@@ -7991,15 +7991,16 @@ function _tmxAbrirCaixa(tipo, msg, padrao, responder){
     '<div class="dz-caixa-corpo" role="dialog" aria-modal="true">' +
       '<div class="dz-caixa-t"></div>' +
       (resto ? '<div class="dz-caixa-s"></div>' : '') +
-      (tipo === 'perguntar' ? '<label class="dz-campo"><input type="text" autocomplete="off"></label>' : '') +
+      (tipo === 'perguntar' ? '<label class="dz-campo"><input type="text" autocomplete="off"></label>' : tipo === 'escolher' ? '<label class="dz-campo"><select></select></label>' : '') +
       '<div class="dz-caixa-pe">' +
         (tipo === 'avisar' ? '' : '<button class="fn-btn g" data-x="1">Cancelar</button>') +
         '<button class="fn-btn' + (perigo ? ' perigo' : '') + '" data-ok="1">OK</button>' +
       '</div></div>';
   d.querySelector('.dz-caixa-t').textContent = titulo;
   if(resto) d.querySelector('.dz-caixa-s').textContent = resto;
-  var campo = d.querySelector('input');
-  if(campo) campo.value = padrao == null ? '' : String(padrao);
+  var campo = d.querySelector('input,select');
+  if(campo && tipo === 'escolher'){ padrao.forEach(function(o){ var op = document.createElement('option'); op.value = o.valor; op.textContent = o.texto; campo.appendChild(op); }); }
+  else if(campo) campo.value = padrao == null ? '' : String(padrao);
   document.body.appendChild(d);
   var feito = false;
   function fechar(sim){
@@ -8024,11 +8025,13 @@ function _tmxAbrirCaixa(tipo, msg, padrao, responder){
   var x = d.querySelector('[data-x]'); if(x) x.onclick = function(){ fechar(false); };
   d.querySelector('.dz-caixa-fundo').onclick = function(){ fechar(tipo === 'avisar'); };
   window.addEventListener('keydown', tecla, true);
-  setTimeout(function(){ if(campo){ campo.focus(); campo.select(); } else { var b = d.querySelector('[data-ok]'); if(b) b.focus(); } }, 30);
+  setTimeout(function(){ if(campo){ campo.focus(); if(campo.select) campo.select(); } else { var b = d.querySelector('[data-ok]'); if(b) b.focus(); } }, 30);
 }
 function tmxAviso(msg){ return _tmxCaixa('avisar', msg); }
 function tmxConfirmar(msg){ return _tmxCaixa('confirmar', msg); }
 function tmxPerguntar(msg, padrao){ return _tmxCaixa('perguntar', msg, padrao); }
+// lista de { valor, texto }: devolve o valor escolhido, ou null se cancelar
+function tmxEscolher(msg, opcoes){ return _tmxCaixa('escolher', msg, opcoes); }
 // alert() do app inteiro abre no meio. Não trava a tela como o do navegador: quem precisa
 // esperar o OK (ex.: avisar e depois sair) usa tmxAviso(...).then(...)
 window.alert = function(msg){ tmxAviso(msg); };
@@ -32067,10 +32070,21 @@ async function revogarApiToken(id){
 }
 
 async function tokenMexeMeta(id, ligar){
-  if(ligar && !(await tmxConfirmar('Deixar este token mexer na Meta?\n\nO Claude conectado com ele vai poder pausar, ativar e mudar orçamento de campanhas, conjuntos e anúncios. O orçamento muda até o dobro ou até a metade de uma vez, e cada mudança fica em Quem mexeu com o nome do token.'))) return;
-  fetch(API_BASE+'/api/tokens/permissao/'+id, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ meta: !!ligar }) })
+  var corpo = { meta: !!ligar };
+  if(ligar && tmxEhTmx()){
+    // na TMX a permissão é de um projeto só, e o Claude tem limite por dia
+    var ps = [];
+    try{ ps = ((await (await fetch(API_BASE+'/api/tokens/projetos')).json()) || {}).projetosMeta || []; }catch(e){}
+    if(!ps.length){ tmxAviso('Nenhum projeto com conta da Meta\n\nLigue as contas em Projetos › Integrações e tente de novo.'); return; }
+    var pj = await tmxEscolher('Em qual projeto este token pode mexer?\n\nO Claude conectado com ele vai poder pausar, ativar e mudar orçamento e lance, só nas campanhas desse projeto. O orçamento sobe no máximo 25% por dia e baixa até a metade de uma vez. O lance muda no máximo R$ 10, uma vez a cada 24 horas. Cada mudança fica em Quem mexeu com o nome do token.',
+      (ps.length > 1 ? [{ valor:'', texto:'Escolha o projeto' }] : []).concat(ps.map(function(p){ return { valor:p, texto:p }; })));
+    if(pj === null) return;
+    if(!pj){ tmxAviso('Escolha o projeto.'); return; }
+    corpo.projeto = pj;
+  } else if(ligar && !(await tmxConfirmar('Deixar este token mexer na Meta?\n\nO Claude conectado com ele vai poder pausar, ativar e mudar orçamento de campanhas, conjuntos e anúncios. O orçamento muda até o dobro ou até a metade de uma vez, e cada mudança fica em Quem mexeu com o nome do token.'))) return;
+  fetch(API_BASE+'/api/tokens/permissao/'+id, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(corpo) })
     .then(function(r){ return r.json().then(function(d){ if(!r.ok) throw new Error(d.error || 'falhou'); return d; }); })
-    .then(function(){ notif(ligar ? 'O Claude agora pode mexer na Meta com este token' : 'O token voltou a só ler'); renderApiTokens(); })
+    .then(function(d){ notif(!ligar ? 'O token voltou a só ler' : d.projeto ? 'O Claude agora pode mexer nas campanhas do projeto '+d.projeto : 'O Claude agora pode mexer na Meta com este token'); renderApiTokens(); })
     .catch(function(e){ tmxAviso(e.message); });
 }
 function renderApiTokens(){
@@ -32098,7 +32112,9 @@ function renderApiTokens(){
         h += '<td style="padding:8px;color:var(--text2);">'+new Date(t.criado).toLocaleDateString('pt-BR')+'</td>';
         h += '<td style="padding:8px;color:var(--text2);">'+(t.ultimoUso ? new Date(t.ultimoUso).toLocaleString('pt-BR') : '—')+'</td>';
         h += '<td style="padding:8px;text-align:right;font-weight:600;">'+t.totalReqs+'</td>';
-        h += '<td style="padding:8px;">'+(t.ativo && soTraf ? '<span style="font-size:11px;color:var(--text2);font-weight:600;" title="A chave só do tráfego nunca mexe na Meta">Só lê</span>' : t.ativo ? '<button onclick="tokenMexeMeta('+t.id+','+(t.podeMeta ? 'false' : 'true')+')" title="'+(t.podeMeta ? 'Clique para o token voltar a só ler' : 'Clique para o Claude poder pausar, ativar e mudar orçamento')+'" style="background:'+(t.podeMeta ? 'rgba(245,158,11,.15)' : 'var(--bg3)')+';color:'+(t.podeMeta ? '#B45309' : 'var(--text2)')+';border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">'+(t.podeMeta ? 'Pausa e muda orçamento' : 'Só lê')+'</button>' : '—')+'</td>';
+        // na TMX, a permissão sem projeto (ligada antes do limite) só lê até escolher um: o botão abre a escolha
+        var semProj = t.podeMeta && tmxEhTmx() && !t.metaProjeto;
+        h += '<td style="padding:8px;">'+(t.ativo && soTraf ? '<span style="font-size:11px;color:var(--text2);font-weight:600;" title="A chave só do tráfego nunca mexe na Meta">Só lê</span>' : t.ativo ? '<button onclick="tokenMexeMeta('+t.id+','+(t.podeMeta && !semProj ? 'false' : 'true')+')" title="'+(semProj ? 'Clique para escolher o projeto em que o Claude pode mexer' : t.podeMeta ? 'Clique para o token voltar a só ler' : 'Clique para o Claude poder pausar, ativar e mudar orçamento')+'" style="background:'+(t.podeMeta ? 'rgba(245,158,11,.15)' : 'var(--bg3)')+';color:'+(t.podeMeta ? '#B45309' : 'var(--text2)')+';border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">'+(semProj ? 'Escolher o projeto' : t.podeMeta ? 'Pausa e muda orçamento' : 'Só lê')+'</button>'+(t.podeMeta && t.metaProjeto ? '<div style="margin-top:3px;font-size:10.5px;color:var(--text2);">só em '+_cfgEsc(t.metaProjeto)+'</div>' : '') : '—')+'</td>';
         h += '<td style="padding:8px;">'+(t.ativo?'<button onclick="revogarApiToken('+t.id+')" style="background:#EF4444;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">Revogar</button>':'')+'</td>';
         h += '</tr>';
       });

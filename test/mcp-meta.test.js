@@ -1,6 +1,6 @@
 // Claude mexendo na Meta pelo MCP (10/11/2026): o token só lê até a Diretoria ligar "Pode mexer na Meta". Com a
-// permissão, o Claude lê as campanhas, a estrutura, pausa, ativa e muda orçamento (até o dobro ou a metade), sem passar
-// por cima de valor que mudou, e cada mudança fica em "Quem mexeu" com o nome do token.
+// permissão, o Claude lê as campanhas, a estrutura, pausa, ativa e muda orçamento, sem passar por cima de valor que mudou,
+// e cada mudança fica em "Quem mexeu" com o nome do token. Os limites (projeto, 25% por dia, lance) estão em mcp-travas-ia.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const { spawn } = require('child_process');
@@ -67,6 +67,7 @@ before(async () => {
   dono = (await chamar('POST', '/api/auth/login', { corpo: { email: 'thiago@axcend.com', senha: 'axcend2026' } })).dados.token;
   assert.strictEqual((await chamar('POST', '/api/meta/conexao', { token: dono, corpo: { token: TOKEN } })).status, 200);
   await ate(async () => (await chamar('POST', '/api/meta/puxar', { token: dono, corpo: { dias: 2 } })).status === 200, 20000, 'puxada', () => log);
+  assert.strictEqual((await chamar('POST', '/api/projeto/config', { token: dono, corpo: { projeto: 'CONCURSO', contas: ['111'] } })).status, 200);
   const g = await chamar('POST', '/api/tokens/generate', { token: dono, corpo: { nome: 'Claude do Thiago' } });
   api = g.dados.token;
   apiId = (await chamar('GET', '/api/tokens/list', { token: dono })).dados.find(t => t.nome === 'Claude do Thiago').id;
@@ -100,9 +101,9 @@ test('sem a permissão, o token só lê', async (t) => {
 
 test('ligar a permissão é da Diretoria e fica na auditoria', async () => {
   assert.strictEqual((await chamar('POST', '/api/tokens/permissao/' + apiId, { corpo: { meta: true } })).status, 401);
-  assert.strictEqual((await chamar('POST', '/api/tokens/permissao/999', { token: dono, corpo: { meta: true } })).status, 404);
-  const r = await chamar('POST', '/api/tokens/permissao/' + apiId, { token: dono, corpo: { meta: true } });
-  assert.deepStrictEqual(r.dados, { ok: true, podeMeta: true });
+  assert.strictEqual((await chamar('POST', '/api/tokens/permissao/999', { token: dono, corpo: { meta: true, projeto: 'CONCURSO' } })).status, 404);
+  const r = await chamar('POST', '/api/tokens/permissao/' + apiId, { token: dono, corpo: { meta: true, projeto: 'CONCURSO' } });
+  assert.deepStrictEqual(r.dados, { ok: true, podeMeta: true, projeto: 'CONCURSO' });
   const n = await nomes();
   for (const x of ['estrutura_da_campanha', 'pausar_ou_ativar', 'mudar_orcamento']) assert.ok(n.includes(x), x);
   const ini = (await mcp('initialize', {})).dados.result.instructions;
@@ -131,9 +132,9 @@ test('com a permissão, o Claude lê a estrutura, pausa e muda orçamento', asyn
     assert.ok(!(await ferramenta('pausar_ou_ativar', { nivel: 'campanha', id: '100', ativo: false, nome: 'CBO CONCURSO' })).erro);
     assert.match((await ferramenta('campanhas_da_meta', { busca: 'concurso' })).texto, /\(id 100\) · conta [^·]+ · pausada/);
   });
-  await t.test('orçamento: mais que o dobro não vai', async () => {
+  await t.test('orçamento: mais que 25% no dia não vai', async () => {
     const r = await ferramenta('mudar_orcamento', { nivel: 'campanha', id: '100', valor: 1200, valor_atual: 500 });
-    assert.ok(r.erro); assert.match(r.texto, /até o dobro/);
+    assert.ok(r.erro); assert.match(r.texto, /25% por dia/);
     assert.strictEqual(gravacoes.length, 1, 'só a pausa da campanha');
   });
   await t.test('orçamento: valor atual errado não passa por cima', async () => {
@@ -144,15 +145,15 @@ test('com a permissão, o Claude lê a estrutura, pausa e muda orçamento', asyn
     assert.match((await ferramenta('mudar_orcamento', { nivel: 'campanha', id: '100', valor: 600 })).texto, /valor_atual/);
   });
   await t.test('orçamento certo vai em centavos', async () => {
-    const r = await ferramenta('mudar_orcamento', { nivel: 'campanha', id: '100', valor: 900, valor_atual: 500, nome: 'CBO CONCURSO' });
+    const r = await ferramenta('mudar_orcamento', { nivel: 'campanha', id: '100', valor: 625, valor_atual: 500, nome: 'CBO CONCURSO' });
     assert.ok(!r.erro, r.texto);
-    assert.deepStrictEqual(gravacoes.pop(), { id: '100', campos: { daily_budget: '90000' } });
-    assert.match(r.texto, /de R\$\s?500,00 para R\$\s?900,00 por dia/);
+    assert.deepStrictEqual(gravacoes.pop(), { id: '100', campos: { daily_budget: '62500' } });
+    assert.match(r.texto, /de R\$\s?500,00 para R\$\s?625,00 por dia/);
   });
   await t.test('conjunto ABO', async () => {
-    const r = await ferramenta('mudar_orcamento', { nivel: 'conjunto', id: '201', valor: 45, valor_atual: 30, campanha: '200' });
+    const r = await ferramenta('mudar_orcamento', { nivel: 'conjunto', id: '201', valor: 37.5, valor_atual: 30, campanha: '200' });
     assert.ok(!r.erro, r.texto);
-    assert.deepStrictEqual(gravacoes.pop(), { id: '201', campos: { daily_budget: '4500' } });
+    assert.deepStrictEqual(gravacoes.pop(), { id: '201', campos: { daily_budget: '3750' } });
   });
 });
 

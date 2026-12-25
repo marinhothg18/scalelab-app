@@ -167,7 +167,7 @@ test('campanhas: só as do projeto da chave, com as vendas da SCALROI', async ()
   assert.match(r.texto, /CBO 1-1-3 \| CONCURSO/);
   assert.match(r.texto, /gasto hoje R\$\s?72,10, 1 vendas, R\$\s?839,76, ROAS 11,65x/);
   assert.doesNotMatch(r.texto, /RENDA/);
-  assert.doesNotMatch(r.texto, /Pode mexer na Meta/);
+  assert.doesNotMatch(r.texto, /Pode mexer na Meta|clica em "Só lê"/);
   // procurar pelo nome do outro projeto não traz nada
   assert.match((await ferramenta(chaveConcurso, 'campanhas_da_meta', { busca: 'renda' })).texto, /Nenhuma campanha do projeto CONCURSO/);
   // na chave completa aparecem as duas
