@@ -111,8 +111,8 @@ Regras:
   `escopo:'trafego'` e `projeto` no token (projetos de `_mcpProjetosTrafego`: Integrações com conta da Meta + dashboards
   da Utmify). O MCP dela lista só `MCP_SO_TRAFEGO` (resumo, campanhas, `analise_da_campanha`, anúncios, vendas recentes),
   sem o campo `projeto`; `_mcpExecutar` força o projeto da chave e `_mcpCampanhaDaChave` (o `_limCampanha` do Sócio
-  por projeto) recusa campanha de outro projeto. Nunca mexe na Meta (`/api/tokens/permissao` recusa) e a API v1 recusa
-  com `CHAVE_SO_TRAFEGO`. Sem a Meta, o projeto vira o dashboard da Utmify só se estiver entre os ativos
+  por projeto) recusa campanha de outro projeto. Nasce só lendo; na TMX a Diretoria pode ligar a permissão da Meta, sempre só no
+  projeto dela (ver "Travas do Claude na Meta"); nas empresas `/api/tokens/permissao` recusa. A API v1 recusa com `CHAVE_SO_TRAFEGO`. Sem a Meta, o projeto vira o dashboard da Utmify só se estiver entre os ativos
   (`_filtrarProjeto` devolve todos quando não acha). `test/mcp-trafego.test.js`.
 - `test/multiempresa.test.js` sobe TMX + 2 empresas numa pasta temporária e prova o isolamento.
 - **Cadastro do cliente por convite** (`/cadastro?c=cv_…`, `public/cadastro.html`): a Diretoria da TMX gera o
@@ -410,6 +410,7 @@ Pedido do Thiago: "vê certinho onde é que tá marcando errado". Em 17/12 o `/r
 
 Pedido do Thiago. Só para quem mexe pelo MCP **da TMX**: a tela e as Regras de tráfego não têm limite, e o MCP das empresas segue com "até o dobro ou a metade" (`SOU_TMX`, `MCP_TEXTOS_EMPRESA`). `test/mcp-travas-ia.test.js`.
 
+- **Chave só do tráfego** (`escopo:'trafego'`): também pode ligar, desde 25/12/2026 (o Thiago liberou para o gestor; antes era sempre só leitura). O projeto é sempre o dela, `estrutura_da_campanha` recusa campanha de fora sem dizer o nome, e o limite do dia é da campanha, somando todos os tokens. Nas empresas continua só lendo.
 - **Um projeto por token:** ligar a permissão exige `projeto` (`metaProjeto` no token). Antes de cada mudança, `_mcpAlvoDoProjeto` lê na Meta a campanha de verdade do item e confere pela conta e pela regra de Projetos › Integrações; o id de campanha que o Claude manda não vale como prova. Token com `podeMeta` e sem `metaProjeto` só lê.
 - **Orçamento:** sobe no máximo 25% por dia (dia de Brasília) sobre o valor do começo do dia, somando tudo que já subiu por qualquer caminho; baixar não devolve. Desce até a metade por vez. No ABO, o limite é de cada conjunto. `_metaConferirAltaDoDia` junta o histórico da Meta (`/activities`) com a auditoria daqui. Não conseguiu conferir, não sobe.
 - **Lance** (`mudar_lance`): limite de lance ou meta de custo, até R$ 10 por vez (em dólar, o equivalente) e 24 horas entre mudanças. O valor mora no conjunto; na campanha, muda todos se estiverem iguais.

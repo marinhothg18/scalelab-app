@@ -1,8 +1,8 @@
 // Chave do MCP só com o tráfego de um projeto (06/12/2026, pedido do Thiago).
 // Sobe o servidor com uma Meta falsa e dois projetos na mesma conta (CONCURSO e RENDA, separados pela palavra no nome
 // da campanha), uma venda em cada, e confere: a chave do CONCURSO só lista as ferramentas de tráfego, só vê as
-// campanhas, os números, a análise e as vendas do CONCURSO, não escolhe outro projeto, não mexe na Meta e não abre a
-// API v1. A análise da campanha (ferramenta nova) também vale na chave completa.
+// campanhas, os números, a análise e as vendas do CONCURSO, não escolhe outro projeto e não abre a API v1. Mexer na Meta
+// (25/12/2026) só com a permissão ligada, e só no projeto dela; as travas estão em mcp-travas-ia.test.js. A análise da campanha (ferramenta nova) também vale na chave completa.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const { spawn } = require('child_process');
@@ -120,10 +120,14 @@ test('gerar a chave do projeto', async (t) => {
     assert.deepStrictEqual([k.escopo, k.projeto, k.podeMeta], ['trafego', 'CONCURSO', false]);
     assert.strictEqual(l.find(x => x.nome === 'Claude do Thiago').escopo, 'tudo');
   });
-  await t.test('não liga "Pode mexer na Meta" na chave do projeto', async () => {
-    const r = await chamar('POST', '/api/tokens/permissao/' + idConcurso, { token: dono, corpo: { meta: true } });
-    assert.strictEqual(r.status, 400);
-    assert.strictEqual((await chamar('GET', '/api/tokens/list', { token: dono })).dados.find(x => x.id === idConcurso).podeMeta, false);
+  await t.test('a permissão da Meta na chave do projeto é sempre do projeto dela, e desliga', async () => {
+    const ligar = corpo => chamar('POST', '/api/tokens/permissao/' + idConcurso, { token: dono, corpo });
+    const k = async () => (await chamar('GET', '/api/tokens/list', { token: dono })).dados.find(x => x.id === idConcurso);
+    // mandar outro projeto não muda nada: vale o da chave
+    assert.deepStrictEqual((await ligar({ meta: true, projeto: 'RENDA' })).dados, { ok: true, podeMeta: true, projeto: 'CONCURSO' });
+    assert.deepStrictEqual([(await k()).podeMeta, (await k()).metaProjeto], [true, 'CONCURSO']);
+    assert.strictEqual((await ligar({ meta: false })).status, 200);
+    assert.strictEqual((await k()).podeMeta, false);
   });
 });
 

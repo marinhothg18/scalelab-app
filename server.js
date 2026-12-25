@@ -1724,10 +1724,12 @@ app.post('/api/tokens/permissao/:id', authTokensApi, (req, res) => {
   const db = readDB();
   const token = (db.api_tokens || []).find(t => t.id === id && t.ativo);
   if (!token) return res.status(404).json({ error: 'Token não encontrado ou revogado.' });
-  if (meta && token.escopo === 'trafego') return res.status(400).json({ error: 'A chave só do tráfego só lê. Pra o Claude mexer na Meta, use uma chave completa.' });
+  const soTraf = token.escopo === 'trafego';
+  if (meta && soTraf && !SOU_TMX) return res.status(400).json({ error: 'A chave só do tráfego só lê. Pra o Claude mexer na Meta, use uma chave completa.' });
   let projeto = null;
   if (meta && SOU_TMX) {
-    const pj = String((req.body || {}).projeto || '').trim();
+    // a chave só do tráfego mexe no projeto dela, e em nenhum outro (25/12/2026, o Thiago liberou para o gestor)
+    const pj = String((soTraf ? token.projeto : (req.body || {}).projeto) || '').trim();
     projeto = _metaProjetosDaFonte(db).find(p => _nrm(p) === _nrm(pj)) || null;
     if (!projeto) return res.status(400).json({ error: pj ? 'O projeto "' + pj + '" não tem conta da Meta ligada. Ligue as contas dele em Projetos › Integrações.' : 'Escolha o projeto em que o Claude pode mexer. Se a tela não mostrou a lista, recarregue a página.' });
   }
@@ -26329,7 +26331,7 @@ const MCP_TEXTOS_EMPRESA = {
 // mexeMeta: só aparece para o token com "Pode mexer na Meta" ligado
 function _mcpFerramentas(tk) {
   const soTraf = _mcpSoTrafego(tk);
-  return MCP_FERRAMENTAS.filter(f => (SOU_TMX || !f.soTmx) && (soTraf ? MCP_SO_TRAFEGO.includes(f.name) : (!f.mexeMeta || (tk && tk.podeMeta)))).map(f => {
+  return MCP_FERRAMENTAS.filter(f => (SOU_TMX || !f.soTmx) && (f.mexeMeta ? !!(tk && tk.podeMeta) : !soTraf || MCP_SO_TRAFEGO.includes(f.name))).map(f => {
     const t = SOU_TMX ? null : MCP_TEXTOS_EMPRESA[f.name];
     const schema = JSON.parse(JSON.stringify(f.inputSchema));
     if (t && t.props) {
@@ -26345,7 +26347,8 @@ function _mcpFerramentas(tk) {
 // ── Chave só do tráfego de um projeto (06/12/2026, pedido do Thiago) ──
 // Pra mandar a quem cuida do tráfego: o Claude dessa pessoa vê o resumo, as campanhas, a análise de cada campanha,
 // os anúncios e as vendas recentes de UM projeto, e nada mais (outros projetos, arquivos, funis, quiz, VSL, Ad Library,
-// financeiro, equipe). Só lê: nunca mexe na Meta. O corte é aqui no servidor, em cada ferramenta, e não no texto.
+// financeiro, equipe). Nasce só lendo; com a permissão ligada (só na TMX), mexe na Meta com as mesmas travas da chave
+// completa, e só nesse projeto. O corte é aqui no servidor, em cada ferramenta, e não no texto.
 const MCP_SO_TRAFEGO = ['como_esta_hoje', 'criativos_que_vendem', 'campanhas_da_meta', 'analise_da_campanha', 'vendas_recentes'];
 const _mcpSoTrafego = tk => !!(tk && tk.escopo === 'trafego');
 // os projetos com tráfego: os de Projetos › Integrações com conta da Meta, e os dashboards da Utmify
@@ -26483,9 +26486,13 @@ const _mcpOndeEscolher = tk => 'Configurações › Conexões › Acesso por API
 async function _mcpAlvoDoProjeto(tk, a) {
   if (!SOU_TMX) return null;
   if (!tk.metaProjeto) throw _metaErroTela('Falta escolher o projeto em que este token pode mexer, em ' + _mcpOndeEscolher(tk) + '. Nada foi alterado.');
+  // conjunto ou anúncio passado como campanha: o nome dele não diz de que projeto é
+  if (a.nivel === 'campanha' && _pessoas() && _q('SELECT 1 FROM meta_conj WHERE id=? UNION SELECT 1 FROM meta_ad WHERE id=?').get(_metaSoDigitos(a.id), _metaSoDigitos(a.id)))
+    throw _metaErroTela('Esse id é de um conjunto ou anúncio, não de uma campanha. Nada foi alterado.');
   const alvo = await _metaAlvo(a.nivel, a.id, a.campanha), db = readDB(), pj = _metaProjDe(db, tk.metaProjeto);
+  // a chave do projeto não fica sabendo nem o nome da campanha dos outros
   if (!pj || !_metaDoProjetoFn(db, pj)(alvo.conta, alvo.camp, alvo.campNome))
-    throw _metaErroTela('Este token só mexe nas campanhas do projeto ' + tk.metaProjeto + ', e a campanha "' + alvo.campNome + '" não é dele pelas contas de Projetos › Integrações. Nada foi alterado.');
+    throw _metaErroTela(_mcpSoTrafego(tk) ? 'Esta chave só abre as campanhas do projeto ' + tk.projeto + ', e essa não é dele. Nada foi alterado.' : 'Este token só mexe nas campanhas do projeto ' + tk.metaProjeto + ', e a campanha "' + alvo.campNome + '" não é dele pelas contas de Projetos › Integrações. Nada foi alterado.');
   return alvo;
 }
 // uma mudança por vez: duas juntas leriam o mesmo valor de agora e passariam do limite do dia
@@ -26526,10 +26533,11 @@ async function _mcpMeta(nome, a, tk) {
       ' · orçamento ' + (c.orc ? _mcpBrl(c.orc) + ' por dia' : c.orcVida ? _mcpBrl(c.orcVida) + ' no total' : 'nos conjuntos') +
       ' · gasto hoje ' + _mcpBrl(c.hoje) + ', ' + (c.vh || 0) + ' vendas, ' + _mcpBrl(c.fh || 0) + ', ROAS ' + _mcpRoas(c.fh || 0, c.hoje) +
       ' · gasto em 3 dias ' + _mcpBrl(c.g3) + ', ' + (c.v3 || 0) + ' vendas, ' + _mcpBrl(c.f3 || 0) + ', ROAS ' + _mcpRoas(c.f3 || 0, c.g3) + ' · compras na Meta em 3 dias ' + c.compras)).join('\n') +
-      (_mcpSoTrafego(tk) ? '\n\nPara ver uma campanha a fundo (dia a dia, hora a hora, conjuntos e anúncios), use analise_da_campanha com o id. Esta chave só lê.'
+      (_mcpSoTrafego(tk) ? '\n\nPara ver uma campanha a fundo (dia a dia, hora a hora, conjuntos e anúncios), use analise_da_campanha com o id. ' + (tk.podeMeta ? 'Os valores daqui estão em reais. Para mudar orçamento ou lance, use os de estrutura_da_campanha, que saem na moeda da conta.' : 'Esta chave só lê.')
         : '\n\nPara ver uma campanha a fundo, use analise_da_campanha com o id.' + (tk.podeMeta ? ' Os valores daqui estão em reais. Para mudar orçamento' + (SOU_TMX ? ' ou lance' : '') + ', use os de estrutura_da_campanha, que saem na moeda da conta.' + _mcpSoNoProjeto(tk) : ' Este token só lê. Para o Claude pausar, ativar ou mudar orçamento, a Diretoria abre Configurações › Conexões › Acesso por API e, na linha ' + _mcpQualChave(tk) + ', clica em "Só lê", na coluna Meta.'));
   }
   if (nome === 'estrutura_da_campanha') {
+    if (_mcpSoTrafego(tk)) await _mcpAlvoDoProjeto(tk, { nivel: 'campanha', id: a.campanha });
     const e = await _metaEstrutura(a.campanha, SOU_TMX), c = e.campanha;
     // na moeda da conta; em dólar, o real ao lado (a lista de campanhas mostra em real)
     const mil = e.moeda === 'BRL' ? null : await _metaEmReais(1000, e.moeda);
@@ -26577,7 +26585,7 @@ async function _mcpExecutar(nome, a, tk) {
   a = a || {};
   if (_mcpSoTrafego(tk)) {
     // a lista já esconde o resto; isto aqui garante, e o projeto é sempre o da chave, nunca o que o Claude mandar
-    if (!MCP_SO_TRAFEGO.includes(nome)) throw new Error('esta chave só abre o tráfego do projeto ' + tk.projeto);
+    if (!MCP_SO_TRAFEGO.includes(nome) && !(tk.podeMeta && MCP_FERRAMENTAS.some(f => f.name === nome && f.mexeMeta))) throw new Error('esta chave só abre o tráfego do projeto ' + tk.projeto);
     a = Object.assign({}, a);
     if (nome === 'como_esta_hoje' || nome === 'criativos_que_vendem') a.projeto = _gastoPelaMeta() ? tk.projeto : await _mcpDashDoProjeto(tk.projeto);
     if (nome === 'vendas_recentes') return _mcpVendasDoProjeto(tk, a, readDB());
@@ -27027,7 +27035,8 @@ app.post('/mcp', express.json({ limit: '1mb' }), async (req, res) => {
         serverInfo: { name: _mcpNomeServidor(), version: '1.0.0' },
         instructions: _mcpSoTrafego(tk)
           ? 'Tráfego do projeto ' + tk.projeto + ' ' + quem + ': investimento, vendas, faturamento, ROAS, as campanhas da Meta com a análise de cada uma, os anúncios e as vendas recentes. ' +
-            'Esta chave só lê e só abre esse projeto: se pedirem outro projeto, arquivos, funis, VSL ou mudanças na Meta, explique que esta chave não abre isso. Todos os valores em reais e as datas no fuso de Brasília.'
+            (tk.podeMeta ? 'Esta chave também pausa, ativa e muda orçamento e lance na Meta, só nesse projeto: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar. Se pedirem outro projeto, arquivos, funis ou VSL, explique que esta chave não abre isso.'
+              : 'Esta chave só lê e só abre esse projeto: se pedirem outro projeto, arquivos, funis, VSL ou mudanças na Meta, explique que esta chave não abre isso.') + ' Todos os valores em reais e as datas no fuso de Brasília.'
           : 'Dados da operação ' + quem + ': vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. ' + (tk.podeMeta ? 'Este token também pausa, ativa e muda orçamento' + (SOU_TMX ? ' e lance' : '') + ' na Meta: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar.' + _mcpSoNoProjeto(tk) : 'Somente leitura: a chave em uso é ' + _mcpQualChave(tk) + '. Para mexer na Meta, a Diretoria clica em "Só lê" nessa linha, na coluna Meta de Configurações › Conexões › Acesso por API.') +
           ' Exceção: no Spy de anúncios (ferramentas spy_*) você grava o que leu na Biblioteca de Anúncios (coletas, funis, rodadas), etiquetas, bibliotecas e nichos.' + ' Todos os valores em reais e as datas no fuso de Brasília.' } });
     }

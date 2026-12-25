@@ -247,3 +247,55 @@ test('lance: até R$ 10 por vez, uma vez a cada 24 horas', async (t) => {
     assert.strictEqual(JSON.parse(fs.readFileSync(ARQ(), 'utf8')).store.sl_auditlog.filter(a => a.action === 'meta_conjunto_lance').length, 1);
   });
 });
+
+// 25/12/2026: o Thiago liberou a chave "Só o tráfego de um projeto" para o gestor mexer na Meta, só no projeto dela
+test('chave só do tráfego com a permissão ligada', async (t) => {
+  const completa = api, QUATRO = ['estrutura_da_campanha', 'mudar_lance', 'mudar_orcamento', 'pausar_ou_ativar'];
+  const gestor = (await chamar('POST', '/api/tokens/generate', { token: dono, corpo: { nome: 'Gestor', escopo: 'trafego', projeto: 'CONCURSO' } })).dados.token;
+  const id = (await chamar('GET', '/api/tokens/list', { token: dono })).dados.find(x => x.nome === 'Gestor').id;
+  const ligar = corpo => chamar('POST', '/api/tokens/permissao/' + id, { token: dono, corpo });
+  const nomes = async () => (await mcp('tools/list')).result.tools.map(x => x.name).sort();
+  const NAO = /só abre as campanhas do projeto CONCURSO, e essa não é dele/;
+  const semNome = async (r, re) => { r = await r; await recusou(r, re); assert.doesNotMatch(r.texto, /EMG|AD36|conta solta/, 'não pode dizer o nome da campanha dos outros'); };
+  api = gestor;
+  try {
+    await t.test('nasce só lendo: 5 ferramentas, e as que mexem não rodam', async () => {
+      assert.strictEqual((await nomes()).length, 5);
+      await recusou(usar('pausar_ou_ativar', { nivel: 'campanha', id: '100', ativo: false }), /Ferramenta desconhecida/);
+      await recusou(usar('estrutura_da_campanha', { campanha: '100' }), /Ferramenta desconhecida/);
+    });
+    await t.test('ligada, ganha só as 4 da Meta e diz de que projeto é', async () => {
+      assert.deepStrictEqual((await ligar({ meta: true, projeto: 'ELOISA' })).dados, { ok: true, podeMeta: true, projeto: 'CONCURSO' });
+      assert.deepStrictEqual(await nomes(), ['analise_da_campanha', 'campanhas_da_meta', 'como_esta_hoje', 'criativos_que_vendem', 'vendas_recentes'].concat(QUATRO).sort());
+      const i = (await mcp('initialize', {})).result.instructions;
+      assert.match(i, /só nesse projeto/); assert.doesNotMatch(i, /Esta chave só lê/);
+      // o resto da empresa continua fechado
+      for (const n of ['listar_projetos', 'listar_arquivos', 'retencao_da_vsl', 'spy_listar_bibliotecas']) await recusou(usar(n, {}), /Ferramenta desconhecida/);
+    });
+    await t.test('campanha de outro projeto: não lê a estrutura, não mexe e não fica sabendo o nome', async () => {
+      await semNome(usar('estrutura_da_campanha', { campanha: '200' }), NAO);
+      await semNome(usar('estrutura_da_campanha', { campanha: '500' }), NAO);
+      await semNome(usar('pausar_ou_ativar', { nivel: 'campanha', id: '200', ativo: false }), NAO);
+      await semNome(orc('200', 32, 30), NAO);
+      await semNome(lance('201', 30.5, 30, { campanha: '100' }), NAO);
+      await semNome(usar('pausar_ou_ativar', { nivel: 'anuncio', id: '202', ativo: false, campanha: '100' }), NAO);
+    });
+    await t.test('no projeto dela: lê, pausa e muda, com o nome do token no registro', async () => {
+      assert.match((await usar('estrutura_da_campanha', { campanha: '100' })).texto, /CBO 1\.1\.3 \| CONCURSO/);
+      assert.match(await mudou(usar('pausar_ou_ativar', { nivel: 'anuncio', id: '102', ativo: false, campanha: '100' }), { id: '102', campos: { status: 'PAUSED' } }), /token Gestor/);
+      await mudou(lance('101', 31, 30, { campanha: '100' }), { id: '101', campos: { bid_amount: '3100' } });
+      await recusou(lance('101', 32, 31, { campanha: '100' }), /24 horas/);
+    });
+    await t.test('os 25% do dia são da campanha: somam com os do outro token', async () => {
+      await recusou(orc('100', 126, 100), /no máximo 25% por dia/);
+      api = completa; await mudou(orc('100', 115, 100), { id: '100', campos: { daily_budget: '11500' } });
+      api = gestor; await recusou(orc('100', 126, 115), /até US\$\s?125,00/);
+      await mudou(orc('100', 125, 115), { id: '100', campos: { daily_budget: '12500' } });
+    });
+    await t.test('desligou, volta a só ler na chamada seguinte', async () => {
+      assert.strictEqual((await ligar({ meta: false })).status, 200);
+      assert.strictEqual((await nomes()).length, 5);
+      await recusou(usar('pausar_ou_ativar', { nivel: 'campanha', id: '100', ativo: false }), /Ferramenta desconhecida/);
+    });
+  } finally { api = completa; }
+});

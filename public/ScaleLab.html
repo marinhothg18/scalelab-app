@@ -5790,7 +5790,7 @@ body.light-mode #spy-previa{--sp-roxo:#7C3AED;--sp-verde:#16A34A}
               <select id="api-token-projeto" style="width:100%;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--text);"><option value="">Carregando…</option></select>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px;font-size:12px;color:var(--text2);">
                 <div><div style="font-weight:700;color:var(--text);margin-bottom:4px;">Vê, só deste projeto</div>✓ Investimento, faturamento, vendas, ROAS, CPA e lucro<br>✓ As campanhas da Meta, com situação e orçamento<br>✓ A análise de cada campanha: dia a dia, hora a hora, conjuntos e anúncios<br>✓ Os anúncios que mais vendem<br>✓ As vendas que acabaram de cair, sem o nome de quem comprou</div>
-                <div><div style="font-weight:700;color:var(--text);margin-bottom:4px;">Não vê</div>✕ Os outros projetos<br>✕ Arquivos e copies<br>✕ Funil, quiz e VSL<br>✕ Ad Library<br>✕ Financeiro, equipe e demandas<br>✕ Não muda nada na Meta: só lê</div>
+                <div><div style="font-weight:700;color:var(--text);margin-bottom:4px;">Não vê</div>✕ Os outros projetos<br>✕ Arquivos e copies<br>✕ Funil, quiz e VSL<br>✕ Ad Library<br>✕ Financeiro, equipe e demandas<br>✕ Nasce só lendo: não muda nada na Meta<span id="api-trafego-meta"></span></div>
               </div>
             </div>
           </div>
@@ -32014,6 +32014,8 @@ function apiEscopoTrafego(){ var r = document.querySelector('input[name="api-abr
 function apiEscopoMudou(){
   var traf = apiEscopoTrafego();
   var box = document.getElementById('api-trafego-box'); if(box) box.style.display = traf ? '' : 'none';
+  // na TMX dá pra ligar depois, na coluna Meta; nas empresas ela só lê
+  var mm = document.getElementById('api-trafego-meta'); if(mm) mm.textContent = tmxEhTmx() ? ', até você ligar na coluna Meta da lista' : '';
   [['api-op-tudo', !traf], ['api-op-trafego', traf]].forEach(function(p){ var el = document.getElementById(p[0]); if(el) el.style.borderColor = p[1] ? 'var(--accent)' : 'var(--border)'; });
   if(traf) apiCarregarProjetos();
 }
@@ -32069,9 +32071,13 @@ async function revogarApiToken(id){
     .catch(()=> alert('Erro.'));
 }
 
+var _apiTokens = [];
 async function tokenMexeMeta(id, ligar){
-  var corpo = { meta: !!ligar };
-  if(ligar && tmxEhTmx()){
+  var corpo = { meta: !!ligar }, tk = _apiTokens.filter(function(t){ return t.id === id; })[0] || {};
+  if(ligar && tk.escopo === 'trafego'){
+    // a chave só do tráfego já é de um projeto: não tem o que escolher
+    if(!(await tmxConfirmar('Deixar '+tk.nome+' mexer nas campanhas do '+tk.projeto+'?\n\nO Claude conectado com este token vai poder pausar, ativar e mudar orçamento e lance, só nas campanhas desse projeto. O orçamento sobe no máximo 25% por dia em cada campanha, somando com os outros tokens, e baixa até a metade de uma vez. O lance muda no máximo R$ 10, uma vez a cada 24 horas. Cada mudança fica em Quem mexeu com o nome do token.'))) return;
+  } else if(ligar && tmxEhTmx()){
     // na TMX a permissão é de um projeto só, e o Claude tem limite por dia
     var ps = [];
     try{ ps = ((await (await fetch(API_BASE+'/api/tokens/projetos')).json()) || {}).projetosMeta || []; }catch(e){}
@@ -32095,6 +32101,7 @@ function renderApiTokens(){
   fetch(API_BASE+'/api/tokens/list').then(r=>r.json()).then(tokens=>{
     var el = document.getElementById('api-tokens-list');
     if(!el) return;
+    _apiTokens = Array.isArray(tokens) ? tokens : [];
     if(!Array.isArray(tokens)){
       el.innerHTML = '<div style="color:var(--text2);font-size:13px;text-align:center;padding:20px;">'+_cfgEsc((tokens && tokens.error) || 'Não consegui carregar os tokens.')+'</div>';
     } else if(!tokens.length){
@@ -32105,8 +32112,8 @@ function renderApiTokens(){
       tokens.forEach(function(t){
         var statusBadge = t.ativo ? '<span style="color:#22C55E;font-weight:700;">● Ativo</span>' : '<span style="color:#EF4444;font-weight:700;">● Revogado</span>';
         h += '<tr style="border-bottom:1px solid var(--border);">';
-        // chave só do tráfego: o selo diz de que projeto é, e ela nunca mexe na Meta
-        var soTraf = t.escopo === 'trafego';
+        // chave só do tráfego: o selo diz de que projeto é. Nas empresas ela nunca mexe na Meta
+        var soTraf = t.escopo === 'trafego', soLe = soTraf && !tmxEhTmx();
         h += '<td style="padding:8px;font-weight:600;">'+_cfgEsc(t.nome)+' '+statusBadge+(soTraf ? '<div style="margin-top:3px;"><span style="display:inline-block;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent);">Só tráfego · '+_cfgEsc(t.projeto || '')+'</span></div>' : '')+'</td>';
         h += '<td style="padding:8px;"><code style="background:var(--bg3);padding:2px 6px;border-radius:4px;font-size:11px;">'+_cfgEsc(t.preview)+'</code></td>';
         h += '<td style="padding:8px;color:var(--text2);">'+new Date(t.criado).toLocaleDateString('pt-BR')+'</td>';
@@ -32114,7 +32121,7 @@ function renderApiTokens(){
         h += '<td style="padding:8px;text-align:right;font-weight:600;">'+t.totalReqs+'</td>';
         // na TMX, a permissão sem projeto (ligada antes do limite) só lê até escolher um: o botão abre a escolha
         var semProj = t.podeMeta && tmxEhTmx() && !t.metaProjeto;
-        h += '<td style="padding:8px;">'+(t.ativo && soTraf ? '<span style="font-size:11px;color:var(--text2);font-weight:600;" title="A chave só do tráfego nunca mexe na Meta">Só lê</span>' : t.ativo ? '<button onclick="tokenMexeMeta('+t.id+','+(t.podeMeta && !semProj ? 'false' : 'true')+')" title="'+(semProj ? 'Clique para escolher o projeto em que o Claude pode mexer' : t.podeMeta ? 'Clique para o token voltar a só ler' : 'Clique para o Claude poder pausar, ativar e mudar orçamento')+'" style="background:'+(t.podeMeta ? 'rgba(245,158,11,.15)' : 'var(--bg3)')+';color:'+(t.podeMeta ? '#B45309' : 'var(--text2)')+';border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">'+(semProj ? 'Escolher o projeto' : t.podeMeta ? 'Pausa e muda orçamento' : 'Só lê')+'</button>'+(t.podeMeta && t.metaProjeto ? '<div style="margin-top:3px;font-size:10.5px;color:var(--text2);">só em '+_cfgEsc(t.metaProjeto)+'</div>' : '') : '—')+'</td>';
+        h += '<td style="padding:8px;">'+(t.ativo && soLe ? '<span style="font-size:11px;color:var(--text2);font-weight:600;" title="A chave só do tráfego nunca mexe na Meta">Só lê</span>' : t.ativo ? '<button onclick="tokenMexeMeta('+t.id+','+(t.podeMeta && !semProj ? 'false' : 'true')+')" title="'+(semProj ? 'Clique para escolher o projeto em que o Claude pode mexer' : t.podeMeta ? 'Clique para o token voltar a só ler' : 'Clique para o Claude poder pausar, ativar e mudar orçamento')+'" style="background:'+(t.podeMeta ? 'rgba(245,158,11,.15)' : 'var(--bg3)')+';color:'+(t.podeMeta ? '#B45309' : 'var(--text2)')+';border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">'+(semProj ? 'Escolher o projeto' : t.podeMeta ? 'Pausa e muda orçamento' : 'Só lê')+'</button>'+(t.podeMeta && t.metaProjeto && !soTraf ? '<div style="margin-top:3px;font-size:10.5px;color:var(--text2);">só em '+_cfgEsc(t.metaProjeto)+'</div>' : '') : '—')+'</td>';
         h += '<td style="padding:8px;">'+(t.ativo?'<button onclick="revogarApiToken('+t.id+')" style="background:#EF4444;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">Revogar</button>':'')+'</td>';
         h += '</tr>';
       });

@@ -160,6 +160,13 @@ test('cada empresa tem o próprio MCP e a própria API v1', async (t) => {
     assert.doesNotMatch(JSON.stringify(fs2), /25%/);
     assert.doesNotMatch((await mcp(ctx.endA.mcp, ctx.apiA, 'initialize')).dados.result.instructions, /projeto em que este token|lance/);
     await ligar(false);
+    // e a chave só do tráfego continua só lendo (na TMX ela pode ligar)
+    const arq = path.join(dir, 'empresas', ctx.idA, 'db.json');
+    const mexer = fn => { const d = JSON.parse(fs.readFileSync(arq, 'utf8')); fn(d.api_tokens.find(k => k.id === id)); fs.writeFileSync(arq, JSON.stringify(d)); };
+    mexer(k => { k.escopo = 'trafego'; k.projeto = 'Projeto A'; });
+    const r = await ligar(true);
+    mexer(k => { delete k.escopo; delete k.projeto; });
+    assert.strictEqual(r.status, 400); assert.match(r.dados.error, /só lê/);
   });
 
   await t.test('tools/call devolve só os dados de A', async () => {
