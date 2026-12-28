@@ -1,0 +1,22 @@
+{
+  "vendas": [
+    {
+      "pedidoId": "QPOO25D",
+      "produto": "Método Ampulheta",
+      "valor": 317.97,
+      "liquido": 284.15,
+      "pagoEm": "2026-12-28T19:38:59-03:00",
+      "metodo": "credit_card",
+      "plataforma": "payt",
+      "rastreio": {
+        "sck": "tmx_vmy7srd7sf60eig",
+        "utm_source": "FB",
+        "utm_medium": "01|52569723062062",
+        "utm_campaign": "CBO 1.1.3 | TESTE | DEBORA | AD10 | Benxs02 | 28/12|52569723061462",
+        "utm_content": "AD10.HK1 V2|52569723061662",
+        "utm_term": "Instagram_Stories",
+        "utm_id": "52569723061462"
+      }
+    }
+  ]
+}

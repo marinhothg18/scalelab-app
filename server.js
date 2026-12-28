@@ -16236,6 +16236,44 @@ function _pessoasImportar() {
 }
 setTimeout(_pessoasImportar, 20 * 1000);
 
+// ── Venda que o checkout não avisou (28/12/2026) ─────────────────────────────
+// A primeira venda da Débora saiu com o postback do produto dela ainda desligado na Payt, e a Payt não reenvia aviso
+// antigo. A venda entra por sementes/vendas-a-mao.json, pelo mesmo caminho do webhook e com a hora em que foi paga: cai no
+// dia, no funil e no anúncio certos. O arquivo leva só o pedido e o rastreio, NUNCA nome, e-mail, telefone ou documento.
+// Pedido que já está pago nas vendas não entra de novo, e item incompleto ou com mais de 30 dias é pulado.
+function _vendasAMao() {
+  const arq = process.env.TMX_VENDAS_A_MAO || path.join(__dirname, 'sementes', 'vendas-a-mao.json');
+  if (!fs.existsSync(arq)) return;
+  const lista = JSON.parse(fs.readFileSync(arq, 'utf8')).vendas || [];
+  lista.forEach(x => {
+    const pago = Date.parse(x.pagoEm || ''), cent = Math.round(Number(x.valor) * 100);
+    if (!x.pedidoId || !x.produto || !(cent > 0) || !(pago > 0) || pago > Date.now() || Date.now() - pago > 30 * 86400000) return;
+    const db = readDB(), vendas = Array.isArray(db.store[KEY_VENDAS]) ? db.store[KEY_VENDAS] : [];
+    if (vendas.some(v => v.pedidoId === x.pedidoId && _vendaPaga(v))) return;
+    const payload = { transaction_id: x.pedidoId, status: 'paid', product: { name: x.produto }, link: { query_params: x.rastreio || {} },
+      transaction: { payment_method: x.metodo || '', payment_status: 'paid', total_price: cent, paid_at: x.pagoEm } };
+    // o líquido que a Payt mostra no pedido entra pela mesma divisão do aviso (_liquidoPayt)
+    const liq = Math.round(Number(x.liquido) * 100);
+    if (liq > 0 && liq < cent) payload.commission = [{ type: 'platform', amount: cent - liq }];
+    const venda = _normalizarVenda(payload);
+    venda.plataforma = x.plataforma || 'payt';
+    venda.recebidoEm = new Date(pago).toISOString();
+    venda.casadaPor = _comoCasou(venda);
+    venda.lancadaAMao = true;
+    const r = _pedidoRegistrar(venda, payload);
+    if (!r) { console.error('[VENDAS] venda à mão ' + x.pedidoId + ' não gravou.'); return; }   // tenta de novo na próxima subida
+    vendas.push(venda);
+    db.store[KEY_VENDAS] = vendas;
+    _avisoGuardar(db, { em: Date.now(), plataforma: venda.plataforma, status: 'paid', pedido: String(x.pedidoId).slice(0, 60),
+      produto: String(x.produto).slice(0, 80), valor: venda.valor, resultado: 'registrado' });
+    if (!db.timestamps) db.timestamps = {};
+    db.timestamps[KEY_VENDAS] = now();
+    writeDB(db);
+    console.log('[VENDAS] venda à mão ' + x.pedidoId + ': ligada por ' + (r.casou || 'nada') + ' · anúncio ' + ((r.cred && r.cred.cont) || 'sem origem'));
+  });
+}
+if (SOU_TMX) setTimeout(() => { try { _vendasAMao(); } catch (e) { console.error('[VENDAS] venda à mão:', e.message); } }, 30 * 1000);
+
 // A cada subida (30/11/2026): as vendas da Payt gravadas antes de ler o líquido ficaram sem ele. Os últimos
 // avisos crus (sl_vendas_raw, uns 50) ainda trazem a divisão do dinheiro: preenche só o líquido que está vazio.
 function _liquidoPaytDosAvisosCrus() {

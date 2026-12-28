@@ -306,6 +306,8 @@ Decisão do Thiago: o TMX faz tudo como a Utmify, então a conexão fica com `ad
 
 Payt, Hubla, AppMax, Kiwify, Hotmart, Kirvano, Cakto, Perfect Pay e Cartpanda. Cada um tem URL própria (`/api/webhook/vendas/<token>/<plataforma>`) e uma função `_venda<Plataforma>` que traduz o aviso para o formato comum; para somar outro, entre em `_PLATAFORMAS_VENDA`, `_adaptarVenda`, `_plataformaDoPayload` e `PLATAFORMAS_VENDA` (tela). Cada aviso vira uma linha em `sl_vendas`, e o cru fica em `sl_vendas_raw` (`ultimosBrutos`) para conferir campo a campo. A Kirvano não devolve `sck` nos exemplos: o pixel põe o id da pessoa também no `src`. A Cartpanda não publica o corpo do aviso: `_vendaCartpanda` foi feita pelo formato do pedido e precisa ser conferida com a primeira venda real. `test/checkouts-novos.test.js`.
 
+**Venda que o checkout não avisou** (28/12/2026): `sementes/vendas-a-mao.json`, lida por `_vendasAMao` 30 s depois de subir. Entra pelo caminho do webhook, com a hora do pagamento, uma vez só (pedido já pago é pulado). Nunca pôr nome, e-mail, telefone ou documento no arquivo. Na Payt o postback é por produto: produto novo não avisa sozinho. `test/vendas-a-mao.test.js`.
+
 ### Celular (08/11/2026)
 
 Barra de baixo: Dashboard, Demandas, Análise, Projetos e Menu (decisão do Thiago). Quem não pode ver Análise ou Projetos fica com Chat e Criativos no lugar (`_barraDeBaixoPorCargo`). O botão "Tela branca" fica na parte fixa do menu, só no celular. A barra de cima continua escura na tela branca porque o relógio do iPhone instalado é branco. Os ajustes de tela ficam no bloco `CELULAR · alinhamento geral` do CSS, tudo em ≤768px.
