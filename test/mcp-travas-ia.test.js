@@ -259,14 +259,14 @@ test('chave só do tráfego com a permissão ligada', async (t) => {
   const semNome = async (r, re) => { r = await r; await recusou(r, re); assert.doesNotMatch(r.texto, /EMG|AD36|conta solta/, 'não pode dizer o nome da campanha dos outros'); };
   api = gestor;
   try {
-    await t.test('nasce só lendo: 5 ferramentas, e as que mexem não rodam', async () => {
-      assert.strictEqual((await nomes()).length, 5);
+    await t.test('nasce só lendo: 8 ferramentas, e as que mexem não rodam', async () => {
+      assert.strictEqual((await nomes()).length, 8);
       await recusou(usar('pausar_ou_ativar', { nivel: 'campanha', id: '100', ativo: false }), /Ferramenta desconhecida/);
       await recusou(usar('estrutura_da_campanha', { campanha: '100' }), /Ferramenta desconhecida/);
     });
     await t.test('ligada, ganha só as 4 da Meta e diz de que projeto é', async () => {
       assert.deepStrictEqual((await ligar({ meta: true, projeto: 'ELOISA' })).dados, { ok: true, podeMeta: true, projeto: 'CONCURSO' });
-      assert.deepStrictEqual(await nomes(), ['analise_da_campanha', 'campanhas_da_meta', 'como_esta_hoje', 'criativos_que_vendem', 'vendas_recentes'].concat(QUATRO).sort());
+      assert.deepStrictEqual(await nomes(), ['analise_da_campanha', 'caminho_do_anuncio', 'campanhas_da_meta', 'como_esta_hoje', 'criativos_que_vendem', 'quem_esta_ao_vivo', 'vendas_recentes', 'vsl_por_anuncio'].concat(QUATRO).sort());
       const i = (await mcp('initialize', {})).result.instructions;
       assert.match(i, /só nesse projeto/); assert.doesNotMatch(i, /Esta chave só lê/);
       // o resto da empresa continua fechado
@@ -294,7 +294,7 @@ test('chave só do tráfego com a permissão ligada', async (t) => {
     });
     await t.test('desligou, volta a só ler na chamada seguinte', async () => {
       assert.strictEqual((await ligar({ meta: false })).status, 200);
-      assert.strictEqual((await nomes()).length, 5);
+      assert.strictEqual((await nomes()).length, 8);
       await recusou(usar('pausar_ou_ativar', { nivel: 'campanha', id: '100', ativo: false }), /Ferramenta desconhecida/);
     });
   } finally { api = completa; }

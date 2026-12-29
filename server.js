@@ -7262,14 +7262,15 @@ async function _anuncioLinhas(cfg, d, nome, de, ate) {
   return s;
 }
 // do clique em diante, pelo pixel: quem veio deste anúncio deu play, passou do pitch, foi pro checkout?
-function _anuncioPixel(nome, ids, faixas) {
+// `aceita(camp, cont, visitante)` deixa de fora as visitas e vendas de outro projeto (chave do MCP só do tráfego)
+function _anuncioPixel(nome, ids, faixas, aceita) {
   const alvo = _anuncioChave(nome), idsSet = new Set(ids || []);
   const eDele = c => { const id = _idDaCampUtm(c); return (id && idsSet.has(id)) || _anuncioChave(_contSemId(c)) === alvo; };
   const inis = Object.values(faixas).map(f => f.ini), fim = Math.max(...Object.values(faixas).map(f => f.fim));
   const ini = Math.min(...inis), saida = {};
   Object.keys(faixas).forEach(k => { saida[k] = { vis: new Set(), vid: new Set(), pit: new Set(), ck: new Set(), ent: {}, vendas: 0 }; });
-  _q('SELECT visitante, cont, inicio, video, pitch, checkout, entrada FROM sessoes WHERE inicio BETWEEN ? AND ? AND interno=0').all(ini, fim).forEach(x => {
-    if (!x.cont || !eDele(x.cont)) return;
+  _q('SELECT visitante, camp, cont, inicio, video, pitch, checkout, entrada FROM sessoes WHERE inicio BETWEEN ? AND ? AND interno=0').all(ini, fim).forEach(x => {
+    if (!x.cont || !eDele(x.cont) || (aceita && !aceita(x.camp, x.cont, x.visitante))) return;
     Object.keys(faixas).forEach(k => {
       const f = faixas[k], y = saida[k];
       if (x.inicio < f.ini || x.inicio > f.fim) return;
@@ -7277,8 +7278,8 @@ function _anuncioPixel(nome, ids, faixas) {
       const e = String(x.entrada || '').split('?')[0]; if (e) y.ent[e] = (y.ent[e] || 0) + 1;
     });
   });
-  _q('SELECT em, cred_camp, cred_cont, cont FROM pedidos WHERE em BETWEEN ? AND ? AND pago=1 AND estorno=0 AND renovacao=0').all(ini, fim).forEach(p => {
-    const c = p.cred_camp ? p.cred_cont : p.cont; if (!c || !eDele(c)) return;
+  _q('SELECT em, cred_camp, cred_cont, camp, cont FROM pedidos WHERE em BETWEEN ? AND ? AND pago=1 AND estorno=0 AND renovacao=0').all(ini, fim).forEach(p => {
+    const c = p.cred_camp ? p.cred_cont : p.cont; if (!c || !eDele(c) || (aceita && !aceita(p.cred_camp || p.camp, c, ''))) return;
     Object.keys(faixas).forEach(k => { const f = faixas[k]; if (p.em >= f.ini && p.em <= f.fim) saida[k].vendas++; });
   });
   Object.keys(saida).forEach(k => { const y = saida[k];
@@ -7356,31 +7357,34 @@ async function _vturbAtivas7d(cfg) {
   _vtAtivas = { em: Date.now(), lista: saida };
   return saida;
 }
+// As VSLs que receberam este anúncio, pela VTurb, em cada faixa de datas. `serve(id)` limita às VSLs de um projeto.
+async function _anuncioVsls(nome, ids, faixas, serve) {
+  const cfg = _vturbExige(), alvo = _anuncioChave(nome), idsSet = new Set(ids || []), chaves = Object.keys(faixas);
+  const ativas = (await _vturbAtivas7d(cfg)).filter(p => !serve || serve(p.id)), vsls = [];
+  const buscar = async p => {
+    const o = { id: p.id, nome: p.nome, pitch: p.pitch, media: p.media };
+    await Promise.all(chaves.map(async k => {
+      const s = await _vtOrigemStats(cfg, p.id, 'utm_content', _vturbPeriodo({ query: { de: faixas[k].de, ate: faixas[k].ate } }));
+      const ls = s.linhas.filter(l => _anuncioChave(l.nome) === alvo || (/^\d{6,}$/.test(l.nome) && idsSet.has(l.nome)));
+      if (!ls.length) return;
+      const vu = ls.reduce((a, l) => a + l.visUnicas, 0), pu = ls.reduce((a, l) => a + l.playsUnicos, 0);
+      o[k] = { views: vu, plays: pu, cliques: ls.reduce((a, l) => a + l.cliques, 0), playRate: vu ? pu / vu : 0,
+        engajamento: pu ? ls.reduce((a, l) => a + l.engajamento * l.playsUnicos, 0) / pu : 0,
+        retPitch: pu ? ls.reduce((a, l) => a + l.audPitch, 0) / pu : 0 };
+    }));
+    if (chaves.some(k => o[k])) vsls.push(o);
+  };
+  const erros = [], ult = chaves[chaves.length - 1];
+  for (let i = 0; i < ativas.length; i += 4) await Promise.all(ativas.slice(i, i + 4).map(p => buscar(p).catch(e => { if (erros.indexOf(e.message) < 0) erros.push(e.message); })));
+  vsls.sort((a, b) => ((b[ult] || {}).plays || 0) - ((a[ult] || {}).plays || 0));
+  return { vsls, erros, consultadas: ativas.length };
+}
 app.get('/api/metricas/utmify/anuncio-vsl', authUsuario, async (req, res) => {
   try {
     const nome = String(req.query.nome || '').trim().slice(0, 200);
     if (!nome) return res.status(400).json({ error: 'Diga o anúncio.' });
-    const cfg = _vturbExige();
-    const alvo = _anuncioChave(nome), ids = new Set(String(req.query.ids || '').split(',').map(x => x.trim()).filter(Boolean));
-    const faixas = _anuncioFaixas('', '');
-    const ativas = await _vturbAtivas7d(cfg), vsls = [];
-    const buscar = async p => {
-      const o = { id: p.id, nome: p.nome, pitch: p.pitch, media: p.media };
-      await Promise.all(['d3', 'd7'].map(async k => {
-        const s = await _vtOrigemStats(cfg, p.id, 'utm_content', _vturbPeriodo({ query: { de: faixas[k].de, ate: faixas[k].ate } }));
-        const ls = s.linhas.filter(l => _anuncioChave(l.nome) === alvo || (/^\d{6,}$/.test(l.nome) && ids.has(l.nome)));
-        if (!ls.length) return;
-        const vu = ls.reduce((a, l) => a + l.visUnicas, 0), pu = ls.reduce((a, l) => a + l.playsUnicos, 0);
-        o[k] = { views: vu, plays: pu, cliques: ls.reduce((a, l) => a + l.cliques, 0), playRate: vu ? pu / vu : 0,
-          engajamento: pu ? ls.reduce((a, l) => a + l.engajamento * l.playsUnicos, 0) / pu : 0,
-          retPitch: pu ? ls.reduce((a, l) => a + l.audPitch, 0) / pu : 0 };
-      }));
-      if (o.d3 || o.d7) vsls.push(o);
-    };
-    const erros = [];
-    for (let i = 0; i < ativas.length; i += 4) await Promise.all(ativas.slice(i, i + 4).map(p => buscar(p).catch(e => { if (erros.indexOf(e.message) < 0) erros.push(e.message); })));
-    vsls.sort((a, b) => ((b.d7 || {}).plays || 0) - ((a.d7 || {}).plays || 0));
-    res.json({ ok: true, vsls, erros, consultadas: ativas.length });
+    const ids = String(req.query.ids || '').split(',').map(x => x.trim()).filter(Boolean);
+    res.json(Object.assign({ ok: true }, await _anuncioVsls(nome, ids, _anuncioFaixas('', ''))));
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -26217,12 +26221,13 @@ async function _mcpVsls(cfg) {
   const lst = await _vturbListaFresca(cfg);
   const at = readDB().store.sl_vsl_ativas;
   const lig = Array.isArray(at) ? at.map(String) : [];
-  const lista = (lst.lista || []).map(p => Object.assign({}, p, { rodando: lig.indexOf(String(p.id)) >= 0 }))
+  const doProj = _vslsPorProjeto(readDB().store);
+  const lista = (lst.lista || []).map(p => Object.assign({}, p, { rodando: lig.indexOf(String(p.id)) >= 0, projeto: doProj.get(String(p.id)) || '' }))
     .sort((a, b) => (Number(b.rodando) - Number(a.rodando)) || String(b.criadoEm || '').localeCompare(String(a.criadoEm || '')));
   return { lista, fresca: !!lst.fresca };
 }
 const _mcpSemAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const _mcpLinhaVsl = p => '· ' + (p.nome || '(sem nome)') + (p.rodando ? ' [rodando]' : '') + ' — id: ' + p.id;
+const _mcpLinhaVsl = p => '· ' + (p.nome || '(sem nome)') + (p.rodando ? ' [rodando]' : '') + (p.projeto ? ' · projeto ' + p.projeto : '') + ' — id: ' + p.id;
 
 // ── Central de Arquivos no MCP ──
 // Os arquivos ficam em sl_arq_projetos[].items, na chave "setor" (ou "setor|subpasta"
@@ -26457,6 +26462,18 @@ const MCP_FERRAMENTAS = [
       de: { type: 'string', description: 'Data inicial AAAA-MM-DD (opcional, no lugar de periodo)' },
       ate: { type: 'string', description: 'Data final AAAA-MM-DD' },
       dia: { type: 'string', description: 'Dia AAAA-MM-DD para ver hora a hora (padrão: o último dia do período)' } }, required: ['campanha'] } },
+  { name: 'quem_esta_ao_vivo',
+    description: 'Quem está nas páginas agora, por campanha: quantas pessoas, em qual página, em que minuto do vídeo, se passou do pitch, há quanto tempo está na página, por qual anúncio entrou e se já clicou em comprar. Não diz nome nem contato de ninguém. É só este momento (sinal do pixel nos últimos 2 minutos e meio), sem histórico; quem foi para o checkout de fora sai da conta.',
+    inputSchema: { type: 'object', properties: {
+      projeto: { type: 'string', description: 'Nome do projeto (opcional; sem ele, todos)' },
+      campanha: { type: 'string', description: 'Id da campanha na Meta ou parte do nome (opcional)' } } } },
+  { name: 'caminho_do_anuncio',
+    description: 'O caminho de quem entrou por um anúncio, o mesmo quadro Métricas da VSL do anúncio na tela: visitas, quantos deram play, passaram do pitch, foram pro checkout e compraram, por quais páginas entraram, e cada VSL que recebeu o anúncio na VTurb (plays, play rate, engajamento, retenção ao pitch e cliques, com a média da VSL ao lado). Use para saber em que ponto um anúncio perde gente.',
+    inputSchema: { type: 'object', properties: {
+      anuncio: { type: 'string', description: 'Nome do anúncio ou parte dele (ex.: AD409.HK3)' },
+      periodo: { type: 'string', enum: ['hoje', 'ontem', '7d', '30d'], description: 'Padrão: 7d' },
+      de: { type: 'string', description: 'Data inicial AAAA-MM-DD (opcional, no lugar de periodo)' },
+      ate: { type: 'string', description: 'Data final AAAA-MM-DD' } }, required: ['anuncio'] } },
   { name: 'estrutura_da_campanha', mexeMeta: true,
     description: 'Lê na hora, na Meta, uma campanha com os conjuntos e anúncios: ids, situação, orçamento e, quando houver, o limite de lance ou a meta de custo com a data da última mudança. Use antes de pausar um conjunto ou anúncio, ou de mudar orçamento ou lance. Os valores saem na moeda da conta, que é a que vale para mudar.',
     inputSchema: { type: 'object', properties: { campanha: { type: 'string', description: 'Id da campanha na Meta' } }, required: ['campanha'] } },
@@ -26519,17 +26536,22 @@ function _mcpFerramentas(tk) {
     }
     let descricao = (t && t.description) || f.description;
     // a chave do projeto não escolhe projeto: o servidor usa sempre o dela
-    if (soTraf) { if (schema.properties) delete schema.properties.projeto; descricao += ' Só do projeto ' + tk.projeto + '.'; }
+    if (soTraf) {
+      if (schema.properties) delete schema.properties.projeto;
+      if (f.name === 'vsl_por_anuncio') { delete schema.required; descricao += ' Sem player, lista as VSLs.'; }
+      descricao += ' Só do projeto ' + tk.projeto + '.';
+    }
     return { name: f.name, description: descricao, inputSchema: schema };
   });
 }
 
 // ── Chave só do tráfego de um projeto (06/12/2026, pedido do Thiago) ──
 // Pra mandar a quem cuida do tráfego: o Claude dessa pessoa vê o resumo, as campanhas, a análise de cada campanha,
-// os anúncios e as vendas recentes de UM projeto, e nada mais (outros projetos, arquivos, funis, quiz, VSL, Ad Library,
-// financeiro, equipe). Nasce só lendo; com a permissão ligada (só na TMX), mexe na Meta com as mesmas travas da chave
+// os anúncios e as vendas recentes de UM projeto, e nada mais (outros projetos, arquivos, funis, quiz, Ad Library,
+// financeiro, equipe). Desde 29/12/2026 (pedido do Thiago) vê também quem está nas páginas agora, por campanha, e a VSL
+// por anúncio, sempre só do projeto. Nasce só lendo; com a permissão ligada (só na TMX), mexe na Meta com as mesmas travas da chave
 // completa, e só nesse projeto. O corte é aqui no servidor, em cada ferramenta, e não no texto.
-const MCP_SO_TRAFEGO = ['como_esta_hoje', 'criativos_que_vendem', 'campanhas_da_meta', 'analise_da_campanha', 'vendas_recentes'];
+const MCP_SO_TRAFEGO = ['como_esta_hoje', 'criativos_que_vendem', 'campanhas_da_meta', 'analise_da_campanha', 'vendas_recentes', 'quem_esta_ao_vivo', 'vsl_por_anuncio', 'caminho_do_anuncio'];
 const _mcpSoTrafego = tk => !!(tk && tk.escopo === 'trafego');
 // os projetos com tráfego: os de Projetos › Integrações com conta da Meta, e os dashboards da Utmify
 function _mcpProjetosTrafego(db) {
@@ -26653,6 +26675,137 @@ async function _mcpAnaliseCampanha(a, tk) {
   if (d.erroAoVivo) txt += '\nAviso: ' + d.erroAoVivo + '\n';
   return txt;
 }
+// ── Quem está nas páginas agora e o caminho de cada anúncio (29/12/2026, pedido do Thiago) ──
+// De que campanha é a visita: o id no fim da UTM ou, sem ele, o nome, quando só uma campanha tem esse nome.
+function _mcpCampDaUtmFn() {
+  const nomes = _metaNomesCamp(), porNome = {};
+  Object.keys(nomes).forEach(id => { const n = _nrm(_semId(nomes[id])); if (n) porNome[n] = porNome[n] === undefined || porNome[n] === id ? id : ''; });
+  const achar = camp => camp ? _idDaCampUtm(camp) || porNome[_nrm(_semId(camp))] || '' : '';
+  return { nomes, achar };
+}
+function _mcpComMemoria(fn) { const m = new Map(); return k => { if (!m.has(k)) m.set(k, fn(k)); return m.get(k); }; }
+const _mcpMmSs = s => { s = Math.max(0, Math.round(Number(s) || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const _mcpPessoas = n => _mcpNum(n) + (n === 1 ? ' pessoa' : ' pessoas');
+function _mcpAoVivo(a, tk) {
+  if (!_pessoas()) throw new Error('a base de visitas não abriu neste servidor');
+  const db = readDB(), agora = Date.now(), pedido = _mcpSoTrafego(tk) ? tk.projeto : String(a.projeto || '').trim();
+  let projeto = '';
+  if (pedido) {
+    const ps = _mcpProjetosTrafego(db);
+    projeto = _mcpSoTrafego(tk) ? pedido : ps.find(p => _nrm(p) === _nrm(pedido)) || '';
+    if (!projeto) return 'Não achei o projeto "' + pedido + '" entre os que têm tráfego' + (ps.length ? ': ' + ps.join(', ') : '') + '.';
+  }
+  const dele = projeto ? _mcpComMemoria(_mcpCampanhaDaChave({ escopo: 'trafego', projeto }, db)) : () => true;
+  const { nomes, achar } = _mcpCampDaUtmFn(), busca = String(a.campanha || '').trim(), porVis = new Map(), camps = {};
+  _agoraVivos().forEach(v => { const l = porVis.get(v.vis); if (l) l.push(v); else porVis.set(v.vis, [v]); });
+  let total = 0, semCamp = 0;
+  porVis.forEach((paginas, vis) => {
+    const s = _agoraSessao(vis) || {}, id = achar(s.camp);
+    if (!id) { semCamp++; return; }
+    if (!dele(id)) return;
+    const nome = nomes[id] || _semId(s.camp) || id;
+    if (busca && id !== busca && !_nrm(nome).includes(_nrm(busca))) return;
+    // com duas abas abertas, vale a do último sinal
+    const v = paginas.sort((x, y) => y.em - x.em)[0], p = _q('SELECT checkout_em, compras FROM visitantes WHERE id=?').get(vis) || {}, vd = _pVideo.get(vis);
+    const video = vd && vd.pg === v.pg && agora - vd.em < AGORA_MS ? vd : null, min = Math.floor((agora - v.desde) / 60000);
+    const c = camps[id] || (camps[id] = { id, nome, l: [] });
+    total++;
+    c.l.push({ desde: v.desde, pg: v.pg, video: !!video, passou: !!(video && video.pitch && video.seg >= video.pitch),
+      txt: v.pg + ' · ' + (video ? 'vídeo em ' + _mcpMmSs(video.seg) + (video.pitch ? (video.seg >= video.pitch ? ', passou do pitch' : ', o pitch é em ' + _mcpMmSs(video.pitch)) : '') : 'sem vídeo tocando') +
+        ' · na página há ' + (min < 1 ? 'menos de 1 min' : min + ' min') + (s.cont ? ' · ' + _semId(_contSemId(s.cont)) : '') + ((p.compras || 0) > 0 ? ' · já comprou' : p.checkout_em ? ' · já clicou em comprar' : '') });
+  });
+  const lista = Object.values(camps).sort((x, y) => y.l.length - x.l.length || x.nome.localeCompare(y.nome));
+  const hora = new Date(agora).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  let t = 'AO VIVO' + (projeto ? ' · projeto ' + projeto : '') + ' · ' + hora + '\n';
+  if (!total) t += 'Ninguém nas páginas agora vindo ' + (busca ? 'da campanha "' + busca + '"' : projeto ? 'das campanhas deste projeto' : 'de campanha') + '. Quem abre a página aparece em até 1 minuto.\n';
+  else {
+    const todas = lista.flatMap(c => c.l);
+    t += _mcpPessoas(total) + ' nas páginas agora, ' + (lista.length === 1 ? 'de 1 campanha' : 'de ' + lista.length + ' campanhas') + ' · ' + todas.filter(x => x.video).length + ' com o vídeo tocando · ' + todas.filter(x => x.passou).length + ' depois do pitch\n';
+    let cabe = 60;
+    lista.forEach(c => {
+      t += '\n' + c.nome + ' (id ' + c.id + ') · ' + _mcpPessoas(c.l.length) + '\n';
+      const mostra = c.l.sort((x, y) => x.desde - y.desde).slice(0, Math.max(0, cabe)); cabe -= mostra.length;
+      t += mostra.map(x => '· ' + x.txt + '\n').join('');
+      if (c.l.length > mostra.length) t += '· e mais ' + _mcpPessoas(c.l.length - mostra.length) + '\n';
+    });
+  }
+  if (!projeto && !busca && semCamp) t += '\n' + _mcpPessoas(semCamp) + ' nas páginas sem campanha identificada (direto, bio, orgânico ou UTM sem a campanha).\n';
+  return t + '\nSó este momento: quem fecha a página, ou vai para o checkout de fora, sai da conta.';
+}
+// Os números de um anúncio só do projeto da chave: o nome pode existir em dois projetos. Visita sem campanha na UTM só
+// entra quando nenhum outro projeto tem anúncio com esse nome.
+function _mcpCorteDoAnuncio(tk, db) {
+  const { achar } = _mcpCampDaUtmFn(), dele = _mcpComMemoria(_mcpCampanhaDaChave(tk, db));
+  const campDoAd = _mcpComMemoria(id => String((_q('SELECT camp FROM meta_ad WHERE id=?').get(id) || _q('SELECT camp FROM meta_ad_dia WHERE id=? LIMIT 1').get(id) || {}).camp || ''));
+  const doProjeto = (camp, cont) => {
+    const c = achar(camp) || campDoAd(_idDaCampUtm(cont));
+    return c ? dele(c) : null;   // null: não dá pra saber
+  };
+  const exclusivo = nome => {
+    const alvo = _anuncioChave(nome), camps = _q('SELECT DISTINCT nome, camp FROM meta_ad UNION SELECT DISTINCT nome, camp FROM meta_ad_dia').all().filter(x => _anuncioChave(x.nome) === alvo);
+    return camps.length > 0 && camps.every(x => dele(String(x.camp)));
+  };
+  return { doProjeto, exclusivo, dele, campDoAd };
+}
+async function _mcpCaminhoAnuncio(a, tk) {
+  if (!_pessoas()) throw new Error('a base de visitas não abriu neste servidor');
+  const db = readDB(), soTraf = _mcpSoTrafego(tk), noProj = soTraf ? ' no projeto ' + tk.projeto : '', corte = soTraf ? _mcpCorteDoAnuncio(tk, db) : null;
+  const per = (a.periodo || a.de) ? _mcpPeriodo(a) : _mcpPeriodo({ periodo: '7d' });
+  const ini = Date.parse(per.de + 'T00:00:00-03:00'), fim = Date.parse(per.ate + 'T23:59:59-03:00'), faixas = { p: { de: per.de, ate: per.ate, ini, fim } };
+  let pedido = String(a.anuncio || '').trim();
+  if (/^\d{10,}$/.test(pedido)) {
+    const ad = _q('SELECT nome, camp FROM meta_ad WHERE id=?').get(pedido);
+    if (ad && (!corte || corte.dele(String(ad.camp)))) pedido = String(ad.nome || pedido);
+  }
+  const alvo = _anuncioChave(pedido);
+  if (!alvo) throw new Error('diga o anúncio: o nome ou parte dele (ex.: AD409.HK3)');
+  // os anúncios com visita ou gasto no período
+  const nomes = new Map();
+  _q('SELECT DISTINCT camp, cont FROM sessoes WHERE inicio BETWEEN ? AND ? AND interno=0 AND cont IS NOT NULL').all(ini, fim).forEach(x => {
+    const n = _semId(_contSemId(x.cont)), k = _anuncioChave(n);
+    if (k && k.includes(alvo) && !nomes.has(k) && (!corte || corte.doProjeto(x.camp, x.cont))) nomes.set(k, n);
+  });
+  _q('SELECT DISTINCT nome, camp FROM meta_ad_dia WHERE dia BETWEEN ? AND ? AND gasto>0').all(per.de, per.ate).forEach(x => {
+    const n = _semId(x.nome), k = _anuncioChave(n);
+    if (k && k.includes(alvo) && !nomes.has(k) && (!corte || corte.dele(String(x.camp)))) nomes.set(k, n);
+  });
+  const nome = nomes.get(alvo) || (nomes.size === 1 ? [...nomes.values()][0] : '');
+  if (!nome && !nomes.size) return 'Nenhum anúncio com "' + pedido + '" no nome teve visita ou gasto' + noProj + ' no período (' + per.rotulo + ').';
+  if (!nome) return 'Achei ' + nomes.size + ' anúncios com "' + pedido + '" no nome' + noProj + '. Qual deles?\n' + [...nomes.values()].sort((x, y) => x.localeCompare(y)).slice(0, 30).map(n => '• ' + n).join('\n');
+  const ids = _metaAnuncioLinhas(nome, per.de, per.ate, {}).ids.filter(id => !corte || corte.dele(corte.campDoAd(id)));
+  const so = corte && corte.exclusivo(nome), fora = new Set();
+  const px = _anuncioPixel(nome, ids, faixas, corte && ((camp, cont, vis) => {
+    const d = corte.doProjeto(camp, cont);
+    if (d === null && !so && vis) fora.add(vis);
+    return d === null ? so : d;
+  })).p;
+  const de = (x, y) => y && x <= y ? _mcpPct(x / y) : '';
+  let t = 'ANÚNCIO ' + nome + noProj + ' · ' + per.rotulo + '\n\nDO CLIQUE À VENDA (pelo pixel da SCALROI)\n';
+  if (px.visitas || px.vendas) {
+    t += 'Visitas:            ' + _mcpNum(px.visitas) + '\n' +
+      'Deram play:         ' + _mcpNum(px.play) + (de(px.play, px.visitas) ? ' · ' + de(px.play, px.visitas) + ' das visitas' : '') + '\n' +
+      'Passaram do pitch:  ' + _mcpNum(px.pitch) + (de(px.pitch, px.play) ? ' · ' + de(px.pitch, px.play) + ' de quem deu play' : '') + '\n' +
+      'Foram pro checkout: ' + _mcpNum(px.checkout) + (de(px.checkout, px.pitch) ? ' · ' + de(px.checkout, px.pitch) + ' do pitch' : de(px.checkout, px.visitas) ? ' · ' + de(px.checkout, px.visitas) + ' das visitas' : '') + '\n' +
+      'Vendas:             ' + _mcpNum(px.vendas) + (de(px.vendas, px.checkout) ? ' · ' + de(px.vendas, px.checkout) + ' do checkout' : '') + '\n';
+    if (px.paginas.length) t += 'Entraram por: ' + px.paginas.map(p => p.pagina + ' (' + _mcpNum(p.n) + ')').join(' · ') + '\n';
+  } else t += 'O pixel não viu visitas deste anúncio no período.\n';
+  if (fora.size) t += 'Ficaram de fora ' + _mcpNum(fora.size) + ' visitantes sem campanha na UTM: não dá pra saber de que projeto são.\n';
+  t += '\nVSLs QUE RECEBERAM ESTE ANÚNCIO (pela VTurb)\n';
+  try {
+    let serve = null;
+    if (soTraf) { const alvoP = _nrm(tk.projeto), dasVsls = new Map((await _mcpVsls(_vturbExige())).lista.map(p => [String(p.id), _nrm(p.projeto)])); serve = id => dasVsls.get(String(id)) === alvoP; }
+    let relogio;
+    // a primeira busca olha todas as VSLs e pode demorar: passou do limite, o resto da resposta sai e a VTurb continua por trás
+    const r = await Promise.race([_anuncioVsls(nome, ids, faixas, serve), new Promise((_, nao) => { relogio = setTimeout(() => nao(new Error('demorou mais que o normal. Peça de novo daqui a um minuto')), 40000); })]).finally(() => clearTimeout(relogio));
+    const l = r.vsls.filter(o => o.p && o.p.plays > 0), com = (v, m) => _mcpPct(v) + (m == null ? '' : ' (média ' + _mcpPct(m) + ')');
+    t += l.length ? l.map(o => '· ' + String(o.nome).replace(/\.mp4$/i, '') + '\n  ' + _mcpNum(o.p.plays) + (o.p.plays === 1 ? ' play' : ' plays') + ' · play rate ' + com(o.p.playRate, (o.media || {}).playRate) + ' · engajamento ' + com(o.p.engajamento, (o.media || {}).engajamento) +
+        (o.pitch ? ' · chegam no pitch ' + com(o.p.retPitch, (o.media || {}).retPitch) : '') + ' · ' + _mcpNum(o.p.cliques) + (o.p.cliques === 1 ? ' clique' : ' cliques') + (o.p.plays < 30 ? ' · poucos plays: a % ainda balança' : '')).join('\n') + '\n' +
+        'A média é a VSL inteira nos últimos 7 dias, com todo o tráfego. Só entram VSLs com plays nesses 7 dias.\n'
+      : 'Nenhuma VSL' + noProj + ' recebeu plays com o nome deste anúncio na UTM.' + (soTraf ? ' VSL sem projeto escolhido não aparece nesta chave: isso se marca em Análise de VSL › VSLs rodando.' : '') + '\n';
+    if (r.erros.length) t += 'A VTurb falhou em parte das VSLs: ' + r.erros.slice(0, 2).join('; ') + '\n';
+  } catch (e) { t += 'Não consegui buscar na VTurb: ' + e.message + '.\n'; }
+  return t + '\nO pixel conta todo mundo que chegou pela UTM do anúncio; a VTurb só quem o player ligou a ele. Por isso os plays dos dois podem ser diferentes.';
+}
 function _mcpNomeServidor() {
   return SOU_TMX ? 'Central TMX' : 'TMX · ' + (_empresaInfo().nome || EMPRESA_MOTOR);
 }
@@ -26771,6 +26924,8 @@ async function _mcpExecutar(nome, a, tk) {
     if (nome === 'vendas_recentes') return _mcpVendasDoProjeto(tk, a, readDB());
   }
   if (nome === 'analise_da_campanha') return _mcpAnaliseCampanha(a, tk);
+  if (nome === 'quem_esta_ao_vivo') return _mcpAoVivo(a, tk);
+  if (nome === 'caminho_do_anuncio') return _mcpCaminhoAnuncio(a, tk);
   if (nome.indexOf('spy_') === 0 && typeof _spyApi !== 'undefined' && _spyApi) { const r = await _spyApi.mcp(nome, a, tk); if (r !== null) return r; }
   if (tk && ['campanhas_da_meta', 'estrutura_da_campanha', 'pausar_ou_ativar', 'mudar_orcamento', 'mudar_lance'].includes(nome)) {
     try { return await _mcpMeta(nome, a, tk); }
@@ -27051,15 +27206,22 @@ async function _mcpExecutar(nome, a, tk) {
   // Os números da parte Origem do tráfego da Análise de VSL (_vtOrigemStats, _vtOrigemCurvas e
   // vsCurvaDe com os plays únicos de cada linha), pro Claude cruzar anúncio × lead sem abrir a tela.
   if (nome === 'vsl_por_anuncio') {
-    const cfg = _vturbExige();
+    const cfg = _vturbExige(), soTraf = _mcpSoTrafego(tk);
     const lst = await _mcpVsls(cfg);
     const alvo = String(a.player || '').trim();
+    // chave do projeto: as VSLs dele, pela mesma regra do sócio por projeto. As outras nem o id abre
+    if (soTraf) {
+      lst.lista = lst.lista.filter(p => p.projeto && _nrm(p.projeto) === _nrm(tk.projeto));
+      if (!lst.lista.length) return 'Nenhuma VSL marcada no projeto ' + tk.projeto + '. O projeto de cada VSL se escolhe na SCALROI, em Análise de VSL › VSLs rodando.';
+      if (!alvo) return 'VSLs DO PROJETO ' + tk.projeto + ' (use o id ou parte do nome em player:)\n' + lst.lista.slice(0, 60).map(_mcpLinhaVsl).join('\n') + (lst.lista.length > 60 ? '\n(mais ' + (lst.lista.length - 60) + ')' : '');
+    }
     if (!alvo) return 'Diga qual VSL em player: (o id ou parte do nome). Pra ver a lista, chame retencao_da_vsl sem player.';
     let meta = lst.lista.find(p => String(p.id) === alvo);
     if (!meta) {
       const achadas = lst.lista.filter(p => _mcpSemAcento(p.nome).indexOf(_mcpSemAcento(alvo)) >= 0);
       if (achadas.length > 1) return 'Mais de uma VSL tem "' + alvo + '" no nome. Qual delas?\n' + achadas.slice(0, 30).map(_mcpLinhaVsl).join('\n');
       meta = achadas[0];
+      if (!meta && soTraf) return 'Não achei VSL com "' + alvo + '" no projeto ' + tk.projeto + '. Chame sem player pra ver a lista.';
       if (!meta && !/^[0-9a-f]{24}$/i.test(alvo)) return 'Não achei VSL com "' + alvo + '" no nome. Chame retencao_da_vsl sem player pra ver a lista.';
     }
     meta = meta || {};
@@ -27115,7 +27277,7 @@ async function _mcpExecutar(nome, a, tk) {
       _mcpNum(soma('vendas')) + (soma('vendas') === 1 ? ' venda' : ' vendas') +
       (soma('receita') ? ' · ' + _mcpBrl(soma('receita')) : '') + '\n';
     if (pitch) t += 'Pitch marcado em ' + Math.floor(pitch / 60) + 'min' + String(Math.round(pitch % 60)).padStart(2, '0') + '.\n';
-    t += '\nVem da VTurb, separado pela UTM que chegou no player. Visita sem UTM não entra, então a soma pode ficar abaixo do total da VSL (retencao_da_vsl). ' +
+    t += '\nVem da VTurb, separado pela UTM que chegou no player. Visita sem UTM não entra, então a soma pode ficar abaixo do total da VSL' + (soTraf ? '' : ' (retencao_da_vsl)') + '. ' +
       'Vendas são as conversões do player e podem chegar horas depois.';
     if (erroCurva) t += '\nA curva por ' + rotUm + ' falhou: ' + erroCurva;
     return t;
@@ -27214,9 +27376,9 @@ app.post('/mcp', express.json({ limit: '1mb' }), async (req, res) => {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: _mcpNomeServidor(), version: '1.0.0' },
         instructions: _mcpSoTrafego(tk)
-          ? 'Tráfego do projeto ' + tk.projeto + ' ' + quem + ': investimento, vendas, faturamento, ROAS, as campanhas da Meta com a análise de cada uma, os anúncios e as vendas recentes. ' +
-            (tk.podeMeta ? 'Esta chave também pausa, ativa e muda orçamento e lance na Meta, só nesse projeto: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar. Se pedirem outro projeto, arquivos, funis ou VSL, explique que esta chave não abre isso.'
-              : 'Esta chave só lê e só abre esse projeto: se pedirem outro projeto, arquivos, funis, VSL ou mudanças na Meta, explique que esta chave não abre isso.') + ' Todos os valores em reais e as datas no fuso de Brasília.'
+          ? 'Tráfego do projeto ' + tk.projeto + ' ' + quem + ': investimento, vendas, faturamento, ROAS, as campanhas da Meta com a análise de cada uma, os anúncios, quem está nas páginas agora, a VSL por anúncio e as vendas recentes. ' +
+            (tk.podeMeta ? 'Esta chave também pausa, ativa e muda orçamento e lance na Meta, só nesse projeto: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar. Se pedirem outro projeto, arquivos, funis ou quiz, explique que esta chave não abre isso.'
+              : 'Esta chave só lê e só abre esse projeto: se pedirem outro projeto, arquivos, funis, quiz ou mudanças na Meta, explique que esta chave não abre isso.') + ' Todos os valores em reais e as datas no fuso de Brasília.'
           : 'Dados da operação ' + quem + ': vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. ' + (tk.podeMeta ? 'Este token também pausa, ativa e muda orçamento' + (SOU_TMX ? ' e lance' : '') + ' na Meta: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar.' + _mcpSoNoProjeto(tk) : 'Somente leitura: a chave em uso é ' + _mcpQualChave(tk) + '. Para mexer na Meta, a Diretoria clica em "Só lê" nessa linha, na coluna Meta de Configurações › Conexões › Acesso por API.') +
           ' Exceção: no Spy de anúncios (ferramentas spy_*) você grava o que leu na Biblioteca de Anúncios (coletas, funis, rodadas), etiquetas, bibliotecas e nichos.' + ' Todos os valores em reais e as datas no fuso de Brasília.' } });
     }

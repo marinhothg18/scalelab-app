@@ -109,7 +109,8 @@ Regras:
   `test/mcp-empresa.test.js`.
 - **Chave só do tráfego de um projeto** (06/12/2026): no mesmo Acesso por API, "Só o tráfego de um projeto" grava
   `escopo:'trafego'` e `projeto` no token (projetos de `_mcpProjetosTrafego`: Integrações com conta da Meta + dashboards
-  da Utmify). O MCP dela lista só `MCP_SO_TRAFEGO` (resumo, campanhas, `analise_da_campanha`, anúncios, vendas recentes),
+  da Utmify). O MCP dela lista só `MCP_SO_TRAFEGO` (resumo, campanhas, `analise_da_campanha`, anúncios, vendas recentes e, desde 29/12/2026,
+  ao vivo e VSL por anúncio),
   sem o campo `projeto`; `_mcpExecutar` força o projeto da chave e `_mcpCampanhaDaChave` (o `_limCampanha` do Sócio
   por projeto) recusa campanha de outro projeto. Nasce só lendo; na TMX a Diretoria pode ligar a permissão da Meta, sempre só no
   projeto dela (ver "Travas do Claude na Meta"); nas empresas `/api/tokens/permissao` recusa. A API v1 recusa com `CHAVE_SO_TRAFEGO`. Sem a Meta, o projeto vira o dashboard da Utmify só se estiver entre os ativos
@@ -351,6 +352,7 @@ Estilo escuro com foto em cada opção, pela referência que o Thiago mandou. O 
 
 - `retencao_da_vsl` e a tela Análise de VSL usam a mesma conta da curva (`vsCurvaDe` no app, `_vslCurvaDe` no servidor, que a Auditoria IA também usa). A VTurb manda quantos saíram em cada ponto; com pouca gente isso quase não sobe e passava por "quem ainda assiste". As duas recebem o total de plays: primeiro ponto abaixo da metade dos plays = histograma. Trocar o período na tela descarta o que chega do período anterior (`vsGer`). `test/vsl-curva.test.js`.
 - `vsl_por_anuncio`: a VSL separada por anúncio (ou campanha, conjunto, posicionamento, fonte), com os números da parte Origem do tráfego da tela (`_vtOrigemStats`, `_vtOrigemCurvas`): plays, play rate, retenção aos 1, 3 e 5 min, pitch, cliques, vendas e conversão do play. Uma VSL por chamada. `TMX_VTURB_URL` troca a VTurb nos testes. `test/mcp-vsl-anuncio.test.js`.
+- `quem_esta_ao_vivo` e `caminho_do_anuncio` (29/12/2026, pedido do Thiago): quem está nas páginas agora por campanha (página, ponto do vídeo, anúncio; nunca quem é a pessoa) e o quadro Métricas da VSL de um anúncio (`_anuncioPixel` + `_anuncioVsls`, as contas da tela). Na chave só do tráfego, a VSL é do projeto pela regra de `_vslsPorProjeto` (sem projeto escolhido em VSLs rodando, não aparece) e as visitas são cortadas pela campanha (`_mcpCorteDoAnuncio`), porque o mesmo nome de anúncio pode existir em dois projetos. `test/mcp-ao-vivo.test.js`.
 
 ### Teste rápido no quiz (16/12/2026)
 
