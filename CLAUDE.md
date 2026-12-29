@@ -115,6 +115,12 @@ Regras:
   por projeto) recusa campanha de outro projeto. Nasce só lendo; na TMX a Diretoria pode ligar a permissão da Meta, sempre só no
   projeto dela (ver "Travas do Claude na Meta"); nas empresas `/api/tokens/permissao` recusa. A API v1 recusa com `CHAVE_SO_TRAFEGO`. Sem a Meta, o projeto vira o dashboard da Utmify só se estiver entre os ativos
   (`_filtrarProjeto` devolve todos quando não acha). `test/mcp-trafego.test.js`.
+- **Vários projetos na mesma chave só do tráfego** (29/12/2026, pedido do Thiago): botão Projetos na linha da chave, com "Não vê", "Só vê"
+  ou "Vê, pausa e muda orçamento" em cada projeto (`POST /api/tokens/projetos/:id`, manda a lista inteira; nas empresas só dá pra ver). No
+  token, `projetos` e `metaProjetos`; `projeto` e `metaProjeto` ficam com o primeiro, e chave antiga só com eles continua valendo. Ler sempre
+  por `_mcpProjetosDaChave` e `_mcpMetaDaChave`, nunca `tk.projeto` direto, a não ser depois de `_mcpSoDoProjeto`. Com vários, a ferramenta
+  aceita `projeto` (só entre os da chave) e sem ele responde um bloco por projeto (`_mcpPorProjeto`): os números de um não somam no outro.
+  Com um projeto só, a lista e os textos são os de antes. `test/mcp-chave-varios-projetos.test.js`.
 - `test/multiempresa.test.js` sobe TMX + 2 empresas numa pasta temporária e prova o isolamento.
 - **Cadastro do cliente por convite** (`/cadastro?c=cv_…`, `public/cadastro.html`): a Diretoria da TMX gera o
   link em `POST /api/plataforma/convites` (vale uma vez, vence em 7 dias, só o hash fica em `convites` no
@@ -420,8 +426,8 @@ Pedido do Thiago: "vê certinho onde é que tá marcando errado". Em 17/12 o `/r
 
 Pedido do Thiago. Só para quem mexe pelo MCP **da TMX**: a tela e as Regras de tráfego não têm limite, e o MCP das empresas segue com "até o dobro ou a metade" (`SOU_TMX`, `MCP_TEXTOS_EMPRESA`). `test/mcp-travas-ia.test.js`.
 
-- **Chave só do tráfego** (`escopo:'trafego'`): também pode ligar, desde 25/12/2026 (o Thiago liberou para o gestor; antes era sempre só leitura). O projeto é sempre o dela, `estrutura_da_campanha` recusa campanha de fora sem dizer o nome, e o limite do dia é da campanha, somando todos os tokens. Nas empresas continua só lendo.
-- **Um projeto por token:** ligar a permissão exige `projeto` (`metaProjeto` no token). Antes de cada mudança, `_mcpAlvoDoProjeto` lê na Meta a campanha de verdade do item e confere pela conta e pela regra de Projetos › Integrações; o id de campanha que o Claude manda não vale como prova. Token com `podeMeta` e sem `metaProjeto` só lê.
+- **Chave só do tráfego** (`escopo:'trafego'`): também pode ligar, desde 25/12/2026 (o Thiago liberou para o gestor; antes era sempre só leitura). O projeto é sempre um dos dela, `estrutura_da_campanha` recusa campanha de fora sem dizer o nome, e o limite do dia é da campanha, somando todos os tokens. Nas empresas continua só lendo.
+- **Um projeto por token completo:** ligar a permissão exige `projeto` (`metaProjeto` no token). A chave só do tráfego pode mexer em mais de um (`metaProjetos`, 29/12/2026), cada um marcado na mão; no projeto que ela só vê, a mudança é recusada. Antes de cada mudança, `_mcpAlvoDoProjeto` lê na Meta a campanha de verdade do item e confere pela conta e pela regra de Projetos › Integrações; o id de campanha que o Claude manda não vale como prova. Token com `podeMeta` e sem `metaProjeto` só lê.
 - **Orçamento:** sobe no máximo 25% por dia (dia de Brasília) sobre o valor do começo do dia, somando tudo que já subiu por qualquer caminho; baixar não devolve. Desce até a metade por vez. No ABO, o limite é de cada conjunto. `_metaConferirAltaDoDia` junta o histórico da Meta (`/activities`) com a auditoria daqui. Não conseguiu conferir, não sobe.
 - **Lance** (`mudar_lance`): limite de lance ou meta de custo, até R$ 10 por vez (em dólar, o equivalente) e 24 horas entre mudanças. O valor mora no conjunto; na campanha, muda todos se estiverem iguais.
 - **Nunca conferir limite pelo `camp_mudancas`:** ele é em real e anota a variação do dólar como mudança de orçamento. As contas do Thiago são em dólar.

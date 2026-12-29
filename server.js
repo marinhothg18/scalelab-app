@@ -1594,7 +1594,7 @@ function authAPI(req, res, next) {
   }
   // a chave só do tráfego de um projeto abre só o MCP: a API v1 lê o banco inteiro
   if (found.escopo === 'trafego') {
-    return res.status(403).json({ error: 'Esta chave só abre o tráfego do projeto ' + (found.projeto || '') + ' pelo Claude (MCP). A API precisa de uma chave completa.', codigo: 'CHAVE_SO_TRAFEGO' });
+    return res.status(403).json({ error: 'Esta chave só abre o tráfego ' + _mcpProjs('do', _mcpProjetosDaChave(found)) + ' pelo Claude (MCP). A API precisa de uma chave completa.', codigo: 'CHAVE_SO_TRAFEGO' });
   }
   // Atualiza último uso
   found.ultimoUso = new Date().toISOString();
@@ -1707,7 +1707,10 @@ app.get('/api/tokens/list', authTokensApi, (req, res) => {
     podeMeta: !!t.podeMeta,
     metaProjeto: t.metaProjeto || null,
     escopo: t.escopo || 'tudo',
-    projeto: t.projeto || null
+    projeto: t.projeto || null,
+    // chave só do tráfego: os projetos que ela vê e em quais deles mexe na Meta
+    projetos: t.escopo === 'trafego' ? _mcpProjetosDaChave(t) : null,
+    metaProjetos: t.escopo === 'trafego' ? _mcpMetaDaChave(t) : null
   }));
   res.json(tokens);
 });
@@ -1725,6 +1728,7 @@ app.post('/api/tokens/permissao/:id', authTokensApi, (req, res) => {
   const token = (db.api_tokens || []).find(t => t.id === id && t.ativo);
   if (!token) return res.status(404).json({ error: 'Token não encontrado ou revogado.' });
   const soTraf = token.escopo === 'trafego';
+  if (meta && soTraf && _mcpProjetosDaChave(token).length > 1) return res.status(400).json({ error: 'Esta chave tem mais de um projeto. Escolha em quais o Claude mexe no botão Projetos, na linha dela.' });
   if (meta && soTraf && !SOU_TMX) return res.status(400).json({ error: 'A chave só do tráfego só lê. Pra o Claude mexer na Meta, use uma chave completa.' });
   let projeto = null;
   if (meta && SOU_TMX) {
@@ -1735,9 +1739,39 @@ app.post('/api/tokens/permissao/:id', authTokensApi, (req, res) => {
   }
   token.podeMeta = meta;
   if (projeto) token.metaProjeto = projeto; else delete token.metaProjeto;
+  delete token.metaProjetos;
   audit(db, meta ? 'api_token_meta_ligado' : 'api_token_meta_desligado', Object.assign({ tokenId: token.id, nome: token.nome }, projeto ? { projeto } : {}), null, _userInfoFromReq(req, db));
   writeDB(db);
   res.json(Object.assign({ ok: true, podeMeta: meta }, projeto ? { projeto } : {}));
+});
+
+// Quais projetos a chave só do tráfego vê e, entre eles, em quais o Claude mexe na Meta (29/12/2026, pedido do Thiago).
+// Manda a lista inteira: projeto que não veio sai da chave. Vale na chamada seguinte, com a mesma chave.
+app.post('/api/tokens/projetos/:id', authTokensApi, (req, res) => {
+  const id = parseInt(req.params.id), db = readDB(), token = (db.api_tokens || []).find(t => t.id === id && t.ativo);
+  if (!token) return res.status(404).json({ error: 'Token não encontrado ou revogado.' });
+  if (token.escopo !== 'trafego') return res.status(400).json({ error: 'Esta chave já vê todos os projetos. Só a chave "Só tráfego" tem projetos pra escolher.' });
+  const pedidos = Array.isArray((req.body || {}).projetos) ? req.body.projetos : [], tem = _mcpProjetosTrafego(db), naMeta = _metaProjetosDaFonte(db);
+  const antes = { projetos: _mcpProjetosDaChave(token), metaProjetos: _mcpMetaDaChave(token) }, ps = [], mexe = [];
+  for (const x of pedidos) {
+    const n = String((x && x.projeto) || '').trim(), igual = p => _nrm(p) === _nrm(n);
+    // o que a chave já via continua valendo mesmo se as contas do projeto foram desligadas depois
+    const achado = n && (tem.find(igual) || antes.projetos.find(igual));
+    if (!achado) return res.status(400).json({ error: n ? 'O projeto "' + n + '" não tem tráfego ligado. Ligue as contas dele em Projetos › Integrações.' : 'Escolha os projetos da chave.' });
+    if (ps.includes(achado)) continue;
+    ps.push(achado);
+    if (x.meta !== true) continue;
+    if (!SOU_TMX) return res.status(400).json({ error: 'A chave só do tráfego só lê. Pra o Claude mexer na Meta, use uma chave completa.' });
+    if (!naMeta.some(igual)) return res.status(400).json({ error: 'O projeto "' + achado + '" não tem conta da Meta ligada, então o Claude só pode ver. Ligue as contas dele em Projetos › Integrações.' });
+    mexe.push(achado);
+  }
+  if (!ps.length) return res.status(400).json({ error: 'Deixe pelo menos um projeto. Pra tirar o acesso inteiro, use Revogar.' });
+  token.projeto = ps[0]; token.projetos = ps;
+  token.podeMeta = mexe.length > 0; token.metaProjetos = mexe;
+  if (mexe.length) token.metaProjeto = mexe[0]; else delete token.metaProjeto;
+  audit(db, 'api_token_projetos', { tokenId: token.id, nome: token.nome, projetos: ps, metaProjetos: mexe, antes }, null, _userInfoFromReq(req, db));
+  writeDB(db);
+  res.json({ ok: true, projetos: ps, metaProjetos: mexe, podeMeta: token.podeMeta });
 });
 
 // POST /api/tokens/revoke/:id — revoga um token
@@ -26578,19 +26612,21 @@ const MCP_TEXTOS_EMPRESA = {
 };
 // mexeMeta: só aparece para o token com "Pode mexer na Meta" ligado
 function _mcpFerramentas(tk) {
-  const soTraf = _mcpSoTrafego(tk);
-  return MCP_FERRAMENTAS.filter(f => (SOU_TMX || !f.soTmx) && (f.mexeMeta ? !!(tk && tk.podeMeta) : !soTraf || MCP_SO_TRAFEGO.includes(f.name))).map(f => {
+  const soTraf = _mcpSoTrafego(tk), ve = soTraf ? _mcpProjetosDaChave(tk) : [], mexe = soTraf ? _mcpMetaDaChave(tk) : [];
+  return MCP_FERRAMENTAS.filter(f => (SOU_TMX || !f.soTmx) && (f.mexeMeta ? (soTraf ? mexe.length > 0 : !!(tk && tk.podeMeta)) : !soTraf || MCP_SO_TRAFEGO.includes(f.name))).map(f => {
     const t = SOU_TMX ? null : MCP_TEXTOS_EMPRESA[f.name];
     const schema = JSON.parse(JSON.stringify(f.inputSchema));
     if (t && t.props) {
       for (const [k, d] of Object.entries(t.props)) if (schema.properties && schema.properties[k]) schema.properties[k].description = d;
     }
     let descricao = (t && t.description) || f.description;
-    // a chave do projeto não escolhe projeto: o servidor usa sempre o dela
+    // a chave de um projeto não escolhe projeto: o servidor usa sempre o dela. A de vários escolhe entre os dela
     if (soTraf) {
       if (schema.properties) delete schema.properties.projeto;
       if (f.name === 'vsl_por_anuncio') { delete schema.required; descricao += ' Sem player, lista as VSLs.'; }
-      descricao += ' Só do projeto ' + tk.projeto + '.';
+      if (ve.length > 1 && MCP_SO_TRAFEGO.includes(f.name) && f.name !== 'analise_da_campanha')
+        schema.properties = Object.assign({ projeto: { type: 'string', enum: ve, description: 'Um dos projetos desta chave. Sem ele, responde de todos, separado por projeto.' } }, schema.properties);
+      descricao += ' Só ' + _mcpProjs('do', f.mexeMeta && f.name !== 'estrutura_da_campanha' ? mexe : ve) + '.';
     }
     return { name: f.name, description: descricao, inputSchema: schema };
   });
@@ -26604,6 +26640,31 @@ function _mcpFerramentas(tk) {
 // completa, e só nesse projeto. O corte é aqui no servidor, em cada ferramenta, e não no texto.
 const MCP_SO_TRAFEGO = ['como_esta_hoje', 'criativos_que_vendem', 'campanhas_da_meta', 'analise_da_campanha', 'vendas_recentes', 'quem_esta_ao_vivo', 'vsl_por_anuncio', 'caminho_do_anuncio'];
 const _mcpSoTrafego = tk => !!(tk && tk.escopo === 'trafego');
+// Uma chave pode ter vários projetos (29/12/2026, pedido do Thiago): `projetos` são os que ela vê e `metaProjetos`, entre eles,
+// os que ela mexe na Meta. Chave de antes tem só `projeto` e `metaProjeto`, e continua valendo.
+const _mcpProjetosDaChave = tk => { const l = _listaSe(tk && tk.projetos).filter(Boolean); return l.length ? l : tk && tk.projeto ? [tk.projeto] : []; };
+function _mcpMetaDaChave(tk) {
+  if (!tk || !tk.podeMeta) return [];
+  const l = _listaSe(tk.metaProjetos).filter(Boolean), m = l.length ? l : tk.metaProjeto ? [tk.metaProjeto] : [];
+  if (!_mcpSoTrafego(tk)) return m;
+  const ve = _mcpProjetosDaChave(tk).map(_nrm);
+  return m.filter(p => ve.includes(_nrm(p)));   // nunca mexe no que não vê
+}
+// 'do projeto X' ou 'dos projetos X, Y e Z'
+const _mcpProjs = (art, l) => art + (l.length > 1 ? 's projetos ' + l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1] : ' projeto ' + (l[0] || ''));
+// a mesma chave, como se fosse de um projeto só: é assim que cada ferramenta separa um projeto do outro
+function _mcpSoDoProjeto(tk, p) {
+  const mexe = _mcpMetaDaChave(tk).filter(x => _nrm(x) === _nrm(p));
+  return Object.assign({}, tk, { projeto: p, projetos: [p], podeMeta: mexe.length > 0, metaProjetos: mexe, metaProjeto: mexe[0] || null });
+}
+async function _mcpPorProjeto(nome, a, tk, ps) {
+  const rs = await Promise.all(ps.map(async p => { try { return { p, t: await _mcpExecutar(nome, a, _mcpSoDoProjeto(tk, p)) }; } catch (e) { return { p, erro: e }; } }));
+  if (rs.every(r => r.erro)) throw rs[0].erro;
+  // o anúncio que só existe num dos projetos: os outros não têm o que dizer
+  const vazio = r => !r.erro && nome === 'caminho_do_anuncio' && /^Nenhum anúncio com /.test(r.t);
+  const l = rs.some(r => !r.erro && !vazio(r)) ? rs.filter(r => !vazio(r)) : rs;
+  return l.map(r => '━━ PROJETO ' + r.p + ' ━━\n' + (r.erro ? 'Não consegui responder: ' + r.erro.message : r.t)).join('\n\n');
+}
 // os projetos com tráfego: os de Projetos › Integrações com conta da Meta, e os dashboards da Utmify
 function _mcpProjetosTrafego(db) {
   const l = [], tem = n => l.some(x => _nrm(x) === _nrm(n));
@@ -26623,7 +26684,7 @@ async function _mcpDashDoProjeto(projeto) {
 // quais campanhas são do projeto da chave: pela conta e pela regra de Projetos › Integrações (Meta) ou pelo dashboard (Utmify)
 function _mcpCampanhaDaChave(tk, db) {
   if (!_mcpSoTrafego(tk)) return () => true;
-  const e = _escopoDe(db, { cargo: 'Sócio', projetos: [tk.projeto] });
+  const e = _escopoDe(db, { cargo: 'Sócio', projetos: _mcpProjetosDaChave(tk) });
   return id => _limCampanha(String(id || ''), '', e, db);
 }
 // as vendas pagas mais recentes das campanhas do projeto, sem dado de quem comprou
@@ -26667,11 +26728,11 @@ async function _mcpAnaliseCampanha(a, tk) {
     if (_pessoas()) Object.entries(_metaNomesCamp()).forEach(([cid, n]) => { if (_nrm(n).includes(busca)) achadas.set(cid, n); });
     _listaSe(db.store[KEY_METRICAS]).forEach(l => { if (l && l.fonte === 'utmify' && l.campanhaId && _nrm(l.campanha).includes(busca)) achadas.set(String(l.campanhaId), l.campanha); });
     const lista = [...achadas.entries()].filter(([cid]) => dele(cid));
-    if (!lista.length) throw new Error('nenhuma campanha com "' + id + '" no nome' + (_mcpSoTrafego(tk) ? ' no projeto ' + tk.projeto : ''));
+    if (!lista.length) throw new Error('nenhuma campanha com "' + id + '" no nome' + (_mcpSoTrafego(tk) ? ' ' + _mcpProjs('no', _mcpProjetosDaChave(tk)) : ''));
     if (lista.length > 1) return 'Achei ' + lista.length + ' campanhas com "' + id + '" no nome. Qual delas?\n' + lista.slice(0, 20).map(([cid, n]) => '• ' + n + ' (id ' + cid + ')').join('\n');
     id = lista[0][0];
   }
-  if (!dele(id)) throw new Error('esta chave só abre as campanhas do projeto ' + tk.projeto);
+  if (!dele(id)) throw new Error('esta chave só abre as campanhas ' + _mcpProjs('do', _mcpProjetosDaChave(tk)));
   const d = await _mcpRota(_rotaCampanha, { id, de: per.de, ate: per.ate }, pelaMeta);
   const m = d.campanha || {}, t = d.tmx || {}, fat = Number(t.faturamento) || 0, vendas = Number(t.vendas) || 0, g = Number(m.gasto) || 0, imp = Number(m.imp) || 0, cl = Number(m.cliques) || 0;
   const orc = m.orc != null ? _mcpBrl(m.orc) + (m.orcVida ? ' no total' : ' por dia') : 'nos conjuntos';
@@ -26867,16 +26928,20 @@ const _MCP_SITUACAO = { ACTIVE: 'ativa', PAUSED: 'pausada', CAMPAIGN_PAUSED: 'ca
 // (Projetos › Integrações). Token com a permissão de antes, sem projeto, só lê até a Diretoria escolher um.
 const _mcpSoNoProjeto = tk => !SOU_TMX ? '' : tk.metaProjeto ? ' Este token só mexe nas campanhas do projeto ' + tk.metaProjeto + '; as outras, só lê.' : ' Falta escolher o projeto em que este token pode mexer: ' + _mcpOndeEscolher(tk) + '. Até lá ele só lê.';
 const _mcpOndeEscolher = tk => 'Configurações › Conexões › Acesso por API, na linha ' + _mcpQualChave(tk);
-async function _mcpAlvoDoProjeto(tk, a) {
+// A chave só do tráfego com vários projetos lê a estrutura de todos os dela (soLer), e só mexe nos marcados pra mexer.
+async function _mcpAlvoDoProjeto(tk, a, soLer) {
   if (!SOU_TMX) return null;
-  if (!tk.metaProjeto) throw _metaErroTela('Falta escolher o projeto em que este token pode mexer, em ' + _mcpOndeEscolher(tk) + '. Nada foi alterado.');
+  const podem = _mcpMetaDaChave(tk), soTraf = _mcpSoTrafego(tk), ve = soTraf ? _mcpProjetosDaChave(tk) : podem;
+  if (!podem.length) throw _metaErroTela('Falta escolher o projeto em que este token pode mexer, em ' + _mcpOndeEscolher(tk) + '. Nada foi alterado.');
   // conjunto ou anúncio passado como campanha: o nome dele não diz de que projeto é
   if (a.nivel === 'campanha' && _pessoas() && _q('SELECT 1 FROM meta_conj WHERE id=? UNION SELECT 1 FROM meta_ad WHERE id=?').get(_metaSoDigitos(a.id), _metaSoDigitos(a.id)))
     throw _metaErroTela('Esse id é de um conjunto ou anúncio, não de uma campanha. Nada foi alterado.');
-  const alvo = await _metaAlvo(a.nivel, a.id, a.campanha), db = readDB(), pj = _metaProjDe(db, tk.metaProjeto);
+  const alvo = await _metaAlvo(a.nivel, a.id, a.campanha), db = readDB();
+  const ehDe = l => l.some(p => { const pj = _metaProjDe(db, p); return !!pj && _metaDoProjetoFn(db, pj)(alvo.conta, alvo.camp, alvo.campNome); });
   // a chave do projeto não fica sabendo nem o nome da campanha dos outros
-  if (!pj || !_metaDoProjetoFn(db, pj)(alvo.conta, alvo.camp, alvo.campNome))
-    throw _metaErroTela(_mcpSoTrafego(tk) ? 'Esta chave só abre as campanhas do projeto ' + tk.projeto + ', e essa não é dele. Nada foi alterado.' : 'Este token só mexe nas campanhas do projeto ' + tk.metaProjeto + ', e a campanha "' + alvo.campNome + '" não é dele pelas contas de Projetos › Integrações. Nada foi alterado.');
+  if (!ehDe(ve))
+    throw _metaErroTela(soTraf ? 'Esta chave só abre as campanhas ' + _mcpProjs('do', ve) + ', e essa não é ' + (ve.length > 1 ? 'deles' : 'dele') + '. Nada foi alterado.' : 'Este token só mexe nas campanhas do projeto ' + tk.metaProjeto + ', e a campanha "' + alvo.campNome + '" não é dele pelas contas de Projetos › Integrações. Nada foi alterado.');
+  if (!soLer && !ehDe(podem)) throw _metaErroTela('Nesta campanha esta chave só lê: ela só mexe nas campanhas ' + _mcpProjs('do', podem) + '. Nada foi alterado.');
   return alvo;
 }
 // uma mudança por vez: duas juntas leriam o mesmo valor de agora e passariam do limite do dia
@@ -26921,7 +26986,7 @@ async function _mcpMeta(nome, a, tk) {
         : '\n\nPara ver uma campanha a fundo, use analise_da_campanha com o id.' + (tk.podeMeta ? ' Os valores daqui estão em reais. Para mudar orçamento' + (SOU_TMX ? ' ou lance' : '') + ', use os de estrutura_da_campanha, que saem na moeda da conta.' + _mcpSoNoProjeto(tk) : ' Este token só lê. Para o Claude pausar, ativar ou mudar orçamento, a Diretoria abre Configurações › Conexões › Acesso por API e, na linha ' + _mcpQualChave(tk) + ', clica em "Só lê", na coluna Meta.'));
   }
   if (nome === 'estrutura_da_campanha') {
-    if (_mcpSoTrafego(tk)) await _mcpAlvoDoProjeto(tk, { nivel: 'campanha', id: a.campanha });
+    if (_mcpSoTrafego(tk)) await _mcpAlvoDoProjeto(tk, { nivel: 'campanha', id: a.campanha }, true);
     const e = await _metaEstrutura(a.campanha, SOU_TMX), c = e.campanha;
     // na moeda da conta; em dólar, o real ao lado (a lista de campanhas mostra em real)
     const mil = e.moeda === 'BRL' ? null : await _metaEmReais(1000, e.moeda);
@@ -26968,9 +27033,18 @@ async function _mcpMeta(nome, a, tk) {
 async function _mcpExecutar(nome, a, tk) {
   a = a || {};
   if (_mcpSoTrafego(tk)) {
-    // a lista já esconde o resto; isto aqui garante, e o projeto é sempre o da chave, nunca o que o Claude mandar
-    if (!MCP_SO_TRAFEGO.includes(nome) && !(tk.podeMeta && MCP_FERRAMENTAS.some(f => f.name === nome && f.mexeMeta))) throw new Error('esta chave só abre o tráfego do projeto ' + tk.projeto);
+    // a lista já esconde o resto; isto aqui garante, e o projeto é sempre um da chave, nunca outro que o Claude mandar
+    const ps = _mcpProjetosDaChave(tk);
+    if (!MCP_SO_TRAFEGO.includes(nome) && !(_mcpMetaDaChave(tk).length && MCP_FERRAMENTAS.some(f => f.name === nome && f.mexeMeta))) throw new Error('esta chave só abre o tráfego ' + _mcpProjs('do', ps));
     a = Object.assign({}, a);
+    if (ps.length > 1 && MCP_SO_TRAFEGO.includes(nome)) {
+      const pedido = String(a.projeto || '').trim(), um = ps.find(p => _nrm(p) === _nrm(pedido));
+      delete a.projeto;
+      if (pedido && !um) throw new Error('esta chave só abre ' + _mcpProjs('o', ps));
+      if (um) tk = _mcpSoDoProjeto(tk, um);
+      // a campanha e a VSL já dizem de que projeto são; o resto responde projeto por projeto, pra um não se misturar com o outro
+      else if (nome !== 'analise_da_campanha' && !(nome === 'vsl_por_anuncio' && String(a.player || '').trim())) return _mcpPorProjeto(nome, a, tk, ps);
+    }
     if (nome === 'como_esta_hoje' || nome === 'criativos_que_vendem') a.projeto = _gastoPelaMeta() ? tk.projeto : await _mcpDashDoProjeto(tk.projeto);
     if (nome === 'vendas_recentes') return _mcpVendasDoProjeto(tk, a, readDB());
   }
@@ -27262,8 +27336,9 @@ async function _mcpExecutar(nome, a, tk) {
     const alvo = String(a.player || '').trim();
     // chave do projeto: as VSLs dele, pela mesma regra do sócio por projeto. As outras nem o id abre
     if (soTraf) {
-      lst.lista = lst.lista.filter(p => p.projeto && _nrm(p.projeto) === _nrm(tk.projeto));
-      if (!lst.lista.length) return 'Nenhuma VSL marcada no projeto ' + tk.projeto + '. O projeto de cada VSL se escolhe na SCALROI, em Análise de VSL › VSLs rodando.';
+      const ve = _mcpProjetosDaChave(tk).map(_nrm);
+      lst.lista = lst.lista.filter(p => p.projeto && ve.includes(_nrm(p.projeto)));
+      if (!lst.lista.length) return 'Nenhuma VSL marcada ' + _mcpProjs('no', _mcpProjetosDaChave(tk)) + '. O projeto de cada VSL se escolhe na SCALROI, em Análise de VSL › VSLs rodando.';
       if (!alvo) return 'VSLs DO PROJETO ' + tk.projeto + ' (use o id ou parte do nome em player:)\n' + lst.lista.slice(0, 60).map(_mcpLinhaVsl).join('\n') + (lst.lista.length > 60 ? '\n(mais ' + (lst.lista.length - 60) + ')' : '');
     }
     if (!alvo) return 'Diga qual VSL em player: (o id ou parte do nome). Pra ver a lista, chame retencao_da_vsl sem player.';
@@ -27272,7 +27347,7 @@ async function _mcpExecutar(nome, a, tk) {
       const achadas = lst.lista.filter(p => _mcpSemAcento(p.nome).indexOf(_mcpSemAcento(alvo)) >= 0);
       if (achadas.length > 1) return 'Mais de uma VSL tem "' + alvo + '" no nome. Qual delas?\n' + achadas.slice(0, 30).map(_mcpLinhaVsl).join('\n');
       meta = achadas[0];
-      if (!meta && soTraf) return 'Não achei VSL com "' + alvo + '" no projeto ' + tk.projeto + '. Chame sem player pra ver a lista.';
+      if (!meta && soTraf) return 'Não achei VSL com "' + alvo + '" ' + _mcpProjs('no', _mcpProjetosDaChave(tk)) + '. Chame sem player pra ver a lista.';
       if (!meta && !/^[0-9a-f]{24}$/i.test(alvo)) return 'Não achei VSL com "' + alvo + '" no nome. Chame retencao_da_vsl sem player pra ver a lista.';
     }
     meta = meta || {};
@@ -27423,13 +27498,15 @@ app.post('/mcp', express.json({ limit: '1mb' }), async (req, res) => {
   try {
     if (metodo === 'initialize') {
       const quem = SOU_TMX ? 'do Central TMX' : 'da ' + (_empresaInfo().nome || 'empresa') + ' na SCALROI';
+      const ve = _mcpProjetosDaChave(tk), mexe = _mcpMetaDaChave(tk), varios = ve.length > 1;
       return res.json({ jsonrpc: '2.0', id, result: { protocolVersion: MCP_PROTOCOLO,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: _mcpNomeServidor(), version: '1.0.0' },
         instructions: _mcpSoTrafego(tk)
-          ? 'Tráfego do projeto ' + tk.projeto + ' ' + quem + ': investimento, vendas, faturamento, ROAS, as campanhas da Meta com a análise de cada uma, os anúncios, quem está nas páginas agora, a VSL por anúncio e as vendas recentes. ' +
-            (tk.podeMeta ? 'Esta chave também pausa, ativa e muda orçamento e lance na Meta, só nesse projeto: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar. Se pedirem outro projeto, arquivos, funis ou quiz, explique que esta chave não abre isso.'
-              : 'Esta chave só lê e só abre esse projeto: se pedirem outro projeto, arquivos, funis, quiz ou mudanças na Meta, explique que esta chave não abre isso.') + ' Todos os valores em reais e as datas no fuso de Brasília.'
+          ? 'Tráfego ' + _mcpProjs('do', ve) + ' ' + quem + ': investimento, vendas, faturamento, ROAS, as campanhas da Meta com a análise de cada uma, os anúncios, quem está nas páginas agora, a VSL por anúncio e as vendas recentes. ' +
+            (varios ? 'Sem escolher o projeto, as ferramentas respondem de todos, separado por projeto. ' : '') +
+            (mexe.length ? 'Esta chave também pausa, ativa e muda orçamento e lance na Meta, só ' + (varios ? _mcpProjs('no', mexe) + (mexe.length < ve.length ? ' (no resto, só lê)' : '') : 'nesse projeto') + ': antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar. Se pedirem outro projeto, arquivos, funis ou quiz, explique que esta chave não abre isso.'
+              : 'Esta chave só lê e só abre ' + (varios ? 'esses projetos' : 'esse projeto') + ': se pedirem outro projeto, arquivos, funis, quiz ou mudanças na Meta, explique que esta chave não abre isso.') + ' Todos os valores em reais e as datas no fuso de Brasília.'
           : 'Dados da operação ' + quem + ': vendas, anúncios, funis, quizzes, VSLs e a Central de Arquivos. ' + (tk.podeMeta ? 'Este token também pausa, ativa e muda orçamento' + (SOU_TMX ? ' e lance' : '') + ' na Meta: antes de qualquer mudança, confirme com a pessoa exatamente o que vai mudar.' + _mcpSoNoProjeto(tk) : 'Somente leitura: a chave em uso é ' + _mcpQualChave(tk) + '. Para mexer na Meta, a Diretoria clica em "Só lê" nessa linha, na coluna Meta de Configurações › Conexões › Acesso por API.') +
           ' Exceção: no Spy de anúncios (ferramentas spy_*) você grava o que leu na Biblioteca de Anúncios (coletas, funis, rodadas), etiquetas, bibliotecas e nichos.' + ' Todos os valores em reais e as datas no fuso de Brasília.' } });
     }

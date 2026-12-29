@@ -2471,6 +2471,15 @@ a.fn-btn{text-decoration:none;display:inline-block}
 .tmx-caixa .dz-caixa-t,.tmx-caixa .dz-caixa-s{white-space:pre-wrap;overflow-wrap:anywhere}
 .tmx-caixa .dz-caixa-s{font-size:13px}
 .tmx-caixa .fn-btn{min-width:84px}
+/* projetos de uma chave só do tráfego (Acesso por API) */
+.ck-projs{margin-top:16px;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.ck-proj{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:9px 12px;border-top:1px solid var(--border)}
+.ck-proj:first-child{border-top:none}
+.ck-proj b{font-size:13px;color:var(--text2);font-weight:600;overflow-wrap:anywhere;min-width:0} .ck-proj.on b{color:var(--text);font-weight:700}
+.ck-proj select{flex:none;width:218px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:12.5px;color:var(--text);font-family:inherit}
+.ck-proj.on select{border-color:var(--accent)}
+.ck-selo{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent);margin:3px 4px 0 0}
+@media(max-width:520px){ .ck-proj{flex-direction:column;align-items:stretch;gap:6px} .ck-proj select{width:100%} }
 .pp-nav-n{margin-left:auto;background:var(--orange);color:#fff;border-radius:99px;font-size:10.5px;font-weight:800;padding:1px 7px;min-width:20px;text-align:center}
 .pp-nav-n:empty{display:none}
 #pp-corpo{display:flex;flex-direction:column;gap:12px;max-width:980px}
@@ -5799,6 +5808,7 @@ body.light-mode #spy-previa{--sp-roxo:#7C3AED;--sp-verde:#16A34A}
             <div id="api-trafego-box" style="display:none;padding:14px;border-radius:10px;background:var(--bg3);border:1px dashed var(--border);">
               <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Projeto</div>
               <select id="api-token-projeto" style="width:100%;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:13px;color:var(--text);"><option value="">Carregando…</option></select>
+              <div style="font-size:12px;color:var(--text2);margin-top:6px;">Dá pra colocar mais projetos depois, no botão Projetos da lista abaixo.</div>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px;font-size:12px;color:var(--text2);">
                 <div><div style="font-weight:700;color:var(--text);margin-bottom:4px;">Vê, só deste projeto</div>✓ Investimento, faturamento, vendas, ROAS, CPA e lucro<br>✓ As campanhas da Meta, com situação e orçamento<br>✓ A análise de cada campanha: dia a dia, hora a hora, conjuntos e anúncios<br>✓ Os anúncios que mais vendem<br>✓ Quem está nas páginas agora, por campanha, sem nome nem contato<br>✓ A VSL por anúncio: play, retenção, pitch, cliques e vendas<br>✓ As vendas que acabaram de cair, sem o nome de quem comprou</div>
                 <div><div style="font-weight:700;color:var(--text);margin-bottom:4px;">Não vê</div>✕ Os outros projetos<br>✕ Arquivos e copies<br>✕ Funil e quiz<br>✕ Ad Library<br>✕ Financeiro, equipe e demandas<br>✕ Nasce só lendo: não muda nada na Meta<span id="api-trafego-meta"></span></div>
@@ -32116,11 +32126,8 @@ async function revogarApiToken(id){
 
 var _apiTokens = [];
 async function tokenMexeMeta(id, ligar){
-  var corpo = { meta: !!ligar }, tk = _apiTokens.filter(function(t){ return t.id === id; })[0] || {};
-  if(ligar && tk.escopo === 'trafego'){
-    // a chave só do tráfego já é de um projeto: não tem o que escolher
-    if(!(await tmxConfirmar('Deixar '+tk.nome+' mexer nas campanhas do '+tk.projeto+'?\n\nO Claude conectado com este token vai poder pausar, ativar e mudar orçamento e lance, só nas campanhas desse projeto. O orçamento sobe no máximo 25% por dia em cada campanha, somando com os outros tokens, e baixa até a metade de uma vez. O lance muda no máximo R$ 10, uma vez a cada 24 horas. Cada mudança fica em Quem mexeu com o nome do token.'))) return;
-  } else if(ligar && tmxEhTmx()){
+  var corpo = { meta: !!ligar };
+  if(ligar && tmxEhTmx()){
     // na TMX a permissão é de um projeto só, e o Claude tem limite por dia
     var ps = [];
     try{ ps = ((await (await fetch(API_BASE+'/api/tokens/projetos')).json()) || {}).projetosMeta || []; }catch(e){}
@@ -32135,6 +32142,48 @@ async function tokenMexeMeta(id, ligar){
     .then(function(r){ return r.json().then(function(d){ if(!r.ok) throw new Error(d.error || 'falhou'); return d; }); })
     .then(function(d){ notif(!ligar ? 'O token voltou a só ler' : d.projeto ? 'O Claude agora pode mexer nas campanhas do projeto '+d.projeto : 'O Claude agora pode mexer na Meta com este token'); renderApiTokens(); })
     .catch(function(e){ tmxAviso(e.message); });
+}
+// Os projetos de uma chave só do tráfego: em cada um, não vê, só vê, ou vê e mexe na Meta (na SCALROI cliente, só vê)
+async function apiProjetosDaChave(id){
+  var tk = _apiTokens.filter(function(t){ return t.id === id; })[0]; if(!tk) return;
+  var d = null;
+  try{ d = await (await fetch(API_BASE+'/api/tokens/projetos')).json(); }catch(e){}
+  if(!d || !Array.isArray(d.projetos)){ tmxAviso('Não consegui carregar os projetos. Tente de novo.'); return; }
+  var ve = tk.projetos || [tk.projeto], mexe = tk.metaProjetos || [], naMeta = tmxEhTmx() ? (d.projetosMeta || []) : [];
+  var tem = function(l, p){ return l.some(function(x){ return String(x).trim().toLowerCase() === String(p).trim().toLowerCase(); }); };
+  // o que a chave já vê aparece mesmo se as contas do projeto foram desligadas
+  var ps = d.projetos.concat(ve.filter(function(p){ return p && !tem(d.projetos, p); }));
+  var cx = document.createElement('div'); cx.className = 'dz-caixa tmx-caixa'; cx.id = 'ck-caixa';
+  cx.innerHTML = '<div class="dz-caixa-fundo"></div><div class="dz-caixa-corpo" role="dialog" aria-modal="true" aria-label="Projetos da chave" style="max-width:520px">' +
+    '<div class="dz-caixa-t">Projetos da chave '+_cfgEsc(tk.nome)+'</div>' +
+    '<div class="dz-caixa-s">Escolha o que o Claude conectado com esta chave abre em cada projeto. Vale na hora, com a mesma chave.</div>' +
+    '<div class="ck-projs">' + ps.map(function(p){
+      var v = tem(ve, p) ? (tem(mexe, p) && tem(naMeta, p) ? 'meta' : 'ver') : '', op = function(val, txt){ return '<option value="'+val+'"'+(v === val ? ' selected' : '')+'>'+txt+'</option>'; };
+      return '<label class="ck-proj'+(v ? ' on' : '')+'"><b>'+_cfgEsc(p)+'</b><select data-p="'+_cfgEsc(p)+'">'+op('', 'Não vê')+op('ver', 'Só vê')+(tem(naMeta, p) ? op('meta', 'Vê, pausa e muda orçamento') : '')+'</select></label>';
+    }).join('') + '</div>' +
+    (naMeta.length ? '<div class="dz-caixa-s" id="ck-limites" style="font-size:12px;margin-top:12px">Onde ele mexe, o Claude pausa, ativa e muda orçamento e lance. O orçamento sobe no máximo 25% por dia em cada campanha, somando com os outros tokens, e baixa até a metade de uma vez. O lance muda no máximo R$ 10, uma vez a cada 24 horas. Cada mudança fica em Quem mexeu com o nome da chave.</div>' : '') +
+    '<div class="dz-caixa-pe"><button class="fn-btn g" data-x="1">Cancelar</button><button class="fn-btn" data-ok="1">Salvar</button></div></div>';
+  document.body.appendChild(cx);
+  var ok = cx.querySelector('[data-ok]'), lim = cx.querySelector('#ck-limites');
+  function escolhas(){ return [].map.call(cx.querySelectorAll('select[data-p]'), function(s){ return { projeto: s.getAttribute('data-p'), v: s.value }; }).filter(function(x){ return x.v; }); }
+  function pintar(){
+    [].forEach.call(cx.querySelectorAll('select[data-p]'), function(s){ s.closest('.ck-proj').classList.toggle('on', !!s.value); });
+    if(lim) lim.style.display = escolhas().some(function(x){ return x.v === 'meta'; }) ? '' : 'none';
+  }
+  function fechar(){ window.removeEventListener('keydown', tecla, true); cx.remove(); }
+  function tecla(e){ if(e.key === 'Escape' && !document.querySelector('.tmx-caixa:not(#ck-caixa)')){ e.preventDefault(); e.stopPropagation(); fechar(); } }
+  cx.addEventListener('change', pintar); pintar();
+  window.addEventListener('keydown', tecla, true);
+  cx.querySelector('[data-x]').onclick = fechar; cx.querySelector('.dz-caixa-fundo').onclick = fechar;
+  ok.onclick = function(){
+    var l = escolhas();
+    if(!l.length){ tmxAviso('Deixe pelo menos um projeto\n\nPra tirar o acesso inteiro, use Revogar.'); return; }
+    ok.disabled = true; ok.textContent = 'Salvando…';
+    fetch(API_BASE+'/api/tokens/projetos/'+id, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ projetos: l.map(function(x){ return { projeto: x.projeto, meta: x.v === 'meta' }; }) }) })
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.error || 'Não consegui salvar.'); return j; }); })
+      .then(function(j){ fechar(); if(typeof toastFn === 'function') toastFn(j.projetos.length === 1 ? 'A chave agora abre só '+j.projetos[0] : 'A chave agora abre '+j.projetos.length+' projetos'); renderApiTokens(); })
+      .catch(function(e){ ok.disabled = false; ok.textContent = 'Salvar'; tmxAviso(e.message || 'Erro de conexão.'); });
+  };
 }
 function renderApiTokens(){
   // Endereços desta empresa (na TMX, sem /e/<código>)
@@ -32155,16 +32204,16 @@ function renderApiTokens(){
       tokens.forEach(function(t){
         var statusBadge = t.ativo ? '<span style="color:#22C55E;font-weight:700;">● Ativo</span>' : '<span style="color:#EF4444;font-weight:700;">● Revogado</span>';
         h += '<tr style="border-bottom:1px solid var(--border);">';
-        // chave só do tráfego: o selo diz de que projeto é. Nas empresas ela nunca mexe na Meta
-        var soTraf = t.escopo === 'trafego', soLe = soTraf && !tmxEhTmx();
-        h += '<td style="padding:8px;font-weight:600;">'+_cfgEsc(t.nome)+' '+statusBadge+(soTraf ? '<div style="margin-top:3px;"><span style="display:inline-block;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent);">Só tráfego · '+_cfgEsc(t.projeto || '')+'</span></div>' : '')+'</td>';
+        // chave só do tráfego: os selos dizem os projetos, e o botão muda. Nas empresas ela nunca mexe na Meta
+        var soTraf = t.escopo === 'trafego', soLe = soTraf && !tmxEhTmx(), ve = soTraf ? (t.projetos || [t.projeto || '']) : [], nMexe = (t.metaProjetos || []).length;
+        h += '<td style="padding:8px;font-weight:600;">'+_cfgEsc(t.nome)+' '+statusBadge+(soTraf ? '<div style="max-width:300px;">'+ve.map(function(p, i){ return '<span class="ck-selo">'+(i ? '' : 'Só tráfego · ')+_cfgEsc(p)+'</span>'; }).join('')+'</div>'+(t.ativo ? '<button onclick="apiProjetosDaChave('+t.id+')" title="Escolher os projetos desta chave" style="margin-top:6px;background:var(--bg3);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">Projetos</button>' : '') : '')+'</td>';
         h += '<td style="padding:8px;"><code style="background:var(--bg3);padding:2px 6px;border-radius:4px;font-size:11px;">'+_cfgEsc(t.preview)+'</code></td>';
         h += '<td style="padding:8px;color:var(--text2);">'+new Date(t.criado).toLocaleDateString('pt-BR')+'</td>';
         h += '<td style="padding:8px;color:var(--text2);">'+(t.ultimoUso ? new Date(t.ultimoUso).toLocaleString('pt-BR') : '—')+'</td>';
         h += '<td style="padding:8px;text-align:right;font-weight:600;">'+t.totalReqs+'</td>';
         // na TMX, a permissão sem projeto (ligada antes do limite) só lê até escolher um: o botão abre a escolha
         var semProj = t.podeMeta && tmxEhTmx() && !t.metaProjeto;
-        h += '<td style="padding:8px;">'+(t.ativo && soLe ? '<span style="font-size:11px;color:var(--text2);font-weight:600;" title="A chave só do tráfego nunca mexe na Meta">Só lê</span>' : t.ativo ? '<button onclick="tokenMexeMeta('+t.id+','+(t.podeMeta && !semProj ? 'false' : 'true')+')" title="'+(semProj ? 'Clique para escolher o projeto em que o Claude pode mexer' : t.podeMeta ? 'Clique para o token voltar a só ler' : 'Clique para o Claude poder pausar, ativar e mudar orçamento')+'" style="background:'+(t.podeMeta ? 'rgba(245,158,11,.15)' : 'var(--bg3)')+';color:'+(t.podeMeta ? '#B45309' : 'var(--text2)')+';border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">'+(semProj ? 'Escolher o projeto' : t.podeMeta ? 'Pausa e muda orçamento' : 'Só lê')+'</button>'+(t.podeMeta && t.metaProjeto && !soTraf ? '<div style="margin-top:3px;font-size:10.5px;color:var(--text2);">só em '+_cfgEsc(t.metaProjeto)+'</div>' : '') : '—')+'</td>';
+        h += '<td style="padding:8px;">'+(t.ativo && soLe ? '<span style="font-size:11px;color:var(--text2);font-weight:600;" title="A chave só do tráfego nunca mexe na Meta">Só lê</span>' : t.ativo && soTraf ? '<button onclick="apiProjetosDaChave('+t.id+')" title="Clique para escolher em quais projetos o Claude mexe na Meta" style="background:'+(nMexe ? 'rgba(245,158,11,.15)' : 'var(--bg3)')+';color:'+(nMexe ? '#B45309' : 'var(--text2)')+';border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">'+(!nMexe ? 'Só lê' : 'Pausa e muda orçamento')+'</button>'+(nMexe && nMexe < ve.length ? '<div style="margin-top:3px;font-size:10.5px;color:var(--text2);">só em '+_cfgEsc(t.metaProjetos.join(', '))+'</div>' : '') : t.ativo ? '<button onclick="tokenMexeMeta('+t.id+','+(t.podeMeta && !semProj ? 'false' : 'true')+')" title="'+(semProj ? 'Clique para escolher o projeto em que o Claude pode mexer' : t.podeMeta ? 'Clique para o token voltar a só ler' : 'Clique para o Claude poder pausar, ativar e mudar orçamento')+'" style="background:'+(t.podeMeta ? 'rgba(245,158,11,.15)' : 'var(--bg3)')+';color:'+(t.podeMeta ? '#B45309' : 'var(--text2)')+';border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">'+(semProj ? 'Escolher o projeto' : t.podeMeta ? 'Pausa e muda orçamento' : 'Só lê')+'</button>'+(t.podeMeta && t.metaProjeto ? '<div style="margin-top:3px;font-size:10.5px;color:var(--text2);">só em '+_cfgEsc(t.metaProjeto)+'</div>' : '') : '—')+'</td>';
         h += '<td style="padding:8px;">'+(t.ativo?'<button onclick="revogarApiToken('+t.id+')" style="background:#EF4444;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;font-weight:600;">Revogar</button>':'')+'</td>';
         h += '</tr>';
       });

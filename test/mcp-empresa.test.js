@@ -165,6 +165,9 @@ test('cada empresa tem o próprio MCP e a própria API v1', async (t) => {
     const mexer = fn => { const d = JSON.parse(fs.readFileSync(arq, 'utf8')); fn(d.api_tokens.find(k => k.id === id)); fs.writeFileSync(arq, JSON.stringify(d)); };
     mexer(k => { k.escopo = 'trafego'; k.projeto = 'Projeto A'; });
     const r = await ligar(true);
+    // com vários projetos também: pode ver mais, mexer não (29/12/2026)
+    const varios = await chamar('POST', '/api/tokens/projetos/' + id, { token: ctx.tokA, corpo: { projetos: [{ projeto: 'Projeto A', meta: true }] } });
+    assert.strictEqual(varios.status, 400); assert.match(varios.dados.error, /só lê/);
     mexer(k => { delete k.escopo; delete k.projeto; });
     assert.strictEqual(r.status, 400); assert.match(r.dados.error, /só lê/);
   });
