@@ -26353,6 +26353,33 @@ function _derrubarSessoesUmaVez() {
 }
 setTimeout(_derrubarSessoesUmaVez, 20 * 1000);
 
+// Cinco produtos do Kalebe vendiam sem projeto (29/12/2026): a pessoa não passou por funil nenhum e o produto não estava no
+// cadastro, então a venda contava na empresa e sumia do CONCURSO. O Thiago pediu pra cadastrar. Uma vez só: se alguém tirar
+// ou mudar depois, fica como a pessoa deixou. Entram como upsell porque um "principal" aqui viraria a base do CPA máximo.
+const PRODUTOS_CONCURSO_291226 = ['Dossiê do seu Concurso', 'Apostilai - mensal', 'Apostilai PRF', 'Lives Semanais', 'Zap Concursos'];
+function _cadastrarProdutosDoConcurso() {
+  if (!SOU_TMX) return;
+  try {
+    const marca = 'produtos_concurso_20261229';
+    if (!_pessoas() || _pCfg(marca)) return;
+    const db = readDB(), lista = _produtosCfg(db).slice();
+    const funil = (Array.isArray(db.store[KEY_FUNIS]) ? db.store[KEY_FUNIS] : []).find(f => f && _nrm(f.projeto) === 'concurso');
+    if (!funil) return;
+    const novos = PRODUTOS_CONCURSO_291226.filter(n => !_produtoDe(n, lista));
+    novos.forEach((nome, i) => lista.push({ id: 'pr291226' + i, nome, apelidos: [], projeto: funil.projeto, papel: 'upsell', ofertas: [] }));
+    if (novos.length) {
+      db.store[KEY_PRODUTOS] = { lista, _updatedAt: Date.now() };
+      if (!db.timestamps) db.timestamps = {};
+      db.timestamps[KEY_PRODUTOS] = now();
+      audit(db, 'produtos_salvos', KEY_PRODUTOS, { total: lista.length, novos, motivo: 'pedido do Thiago: vendas do Kalebe sem projeto' }, null);
+      writeDB(db);
+    }
+    _pCfg(marca, JSON.stringify({ em: Date.now(), novos }));
+    console.log('[PRODUTOS] cadastrados no ' + funil.projeto + ': ' + (novos.join(', ') || 'nenhum, já estavam') + ' · ' + lista.length + ' no cadastro.');
+  } catch (e) { console.error('[PRODUTOS] cadastrar os do CONCURSO:', e.message); }
+}
+setTimeout(_cadastrarProdutosDoConcurso, 25 * 1000);
+
 const MCP_FERRAMENTAS = [
   { name: 'listar_projetos',
     description: 'Lista os projetos (dashboards), funis, quizzes e VSLs disponíveis, com os ids. Use antes das outras ferramentas quando precisar de um id.',
