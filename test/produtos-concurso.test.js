@@ -33,6 +33,8 @@ before(async () => {
       { id: 'p2', nome: 'lives semanais', apelidos: [], projeto: 'PROJETO DEBORA', papel: 'bump', ofertas: [] }] },
     // as três do Kalebe marcadas na Débora, uma que é mesmo dela e uma da Eloísa
     sl_vsl_projetos: { '6b299a8dcbf133281097d9e7': 'PROJETO DEBORA', '6b29b260b94f91c58a331520': 'PROJETO DEBORA', '6b324374a9e4d76c06fdf261': 'PROJETO DEBORA', vdeb: 'PROJETO DEBORA', velo: 'ELOISA 21 DIAS' },
+    // duas ligadas sem projeto, no meio das que ficam
+    sl_vsl_ativas: ['vdeb', '6adf517c284cf97cef0b8c04', '6b324374a9e4d76c06fdf261', '6aadb9cb79c07de1e855dff3', 'velo'],
     sl_funis: [funil('f1', 'Prosperidade', 'PROJETO DEBORA'), funil('f2', 'KALEBE', 'CONCURSO')] },
     timestamps: {}, api_tokens: [], api_logs: [], sessions: [] }));
   await subir();
@@ -43,6 +45,7 @@ before(async () => {
   antes = [await vendas('CONCURSO'), await vendas('PROJETO DEBORA')];
   await ate(() => /\[PRODUTOS\] cadastrados/.test(log), 45000, 'o cadastro dos produtos');
   await ate(() => /\[VSL\] passadas pro CONCURSO: 3 de 3/.test(log), 45000, 'as VSLs passarem pro projeto certo');
+  await ate(() => /\[VSL\] desligadas: 2 de 2 · 3 continuam ligadas/.test(log), 45000, 'as VSLs sem projeto desligarem');
   await ate(() => /sessões derrubadas/.test(log), 40000, 'a rotina das sessões');
   await entrar();
 });
@@ -68,15 +71,25 @@ test('as três VSLs do Kalebe passam pro CONCURSO, e as dos outros projetos fica
   assert.ok(JSON.stringify(up).includes('"6b299a8dcbf133281097d9e7":"CONCURSO"'), Object.keys(up).join(','));
 });
 
-test('roda uma vez só: produto tirado e VSL trocada depois não voltam', async () => {
+const ligadas = async () => (await api('GET', '/api/store')).sl_vsl_ativas;
+test('as duas VSLs sem projeto desligam, e as outras continuam ligadas na mesma ordem', async () => {
+  assert.deepStrictEqual(await ligadas(), ['vdeb', '6b324374a9e4d76c06fdf261', 'velo']);
+  const up = await api('GET', '/api/updates/' + (Math.floor(Date.now() / 1000) - 120));
+  assert.deepStrictEqual(up.data.sl_vsl_ativas, ['vdeb', '6b324374a9e4d76c06fdf261', 'velo'], 'o app aberto recebe a troca');
+});
+
+test('roda uma vez só: produto tirado, VSL trocada e VSL religada depois ficam como a pessoa deixou', async () => {
+  const religada = ['vdeb', '6b324374a9e4d76c06fdf261', 'velo', '6aadb9cb79c07de1e855dff3'];
+  await api('PUT', '/api/store/sl_vsl_ativas', religada);
   const trocado = Object.assign(await projetosDasVsls(), { '6b324374a9e4d76c06fdf261': 'PROJETO DEBORA' });
   await api('PUT', '/api/store/sl_vsl_projetos', trocado);
   const l = (await cadastro()).filter(p => p.nome !== 'Zap Concursos');
   assert.strictEqual((await api('POST', '/api/produtos', { lista: l })).ok, true);
   await descer(); await subir();
   await espera(30000);
-  assert.ok(!/\[PRODUTOS\]|\[VSL\] passadas/.test(log), log.slice(-800));
+  assert.ok(!/\[PRODUTOS\]|\[VSL\] (passadas|desligadas)/.test(log), log.slice(-800));
   await entrar();
   assert.deepStrictEqual((await cadastro()).map(p => p.nome), l.map(p => p.nome));
   assert.deepStrictEqual(await projetosDasVsls(), trocado);
+  assert.deepStrictEqual(await ligadas(), religada);
 });

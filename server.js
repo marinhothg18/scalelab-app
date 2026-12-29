@@ -26412,6 +26412,30 @@ function _passarVslsProConcurso() {
 }
 setTimeout(_passarVslsProConcurso, 27 * 1000);
 
+// Duas VSLs antigas de R$ 697, ligadas sem projeto e quase sem visita, que o Thiago pediu pra desligar (29/12/2026). É o mesmo
+// que o botão da tela faz: sai da lista de ligadas e mais nada. Uma vez só: quem religar depois não perde.
+const VSLS_DESLIGAR_291226 = ['6adf517c284cf97cef0b8c04', '6aadb9cb79c07de1e855dff3'];
+function _desligarVslsSemProjeto() {
+  if (!SOU_TMX) return;
+  try {
+    const marca = 'vsls_desligadas_20261229';
+    if (!_pessoas() || _pCfg(marca)) return;
+    const db = readDB(), lig = db.store.sl_vsl_ativas;
+    if (!Array.isArray(lig)) return;
+    const ficam = lig.filter(id => !VSLS_DESLIGAR_291226.includes(String(id))), tiradas = lig.filter(id => VSLS_DESLIGAR_291226.includes(String(id)));
+    if (tiradas.length) {
+      db.store.sl_vsl_ativas = ficam;
+      if (!db.timestamps) db.timestamps = {};
+      db.timestamps.sl_vsl_ativas = now();
+      audit(db, 'vsl_desligada', 'sl_vsl_ativas', { vsls: tiradas, ligadas: ficam.length, motivo: 'pedido do Thiago: VSLs ligadas sem projeto' }, null);
+      writeDB(db);
+    }
+    _pCfg(marca, JSON.stringify({ em: Date.now(), tiradas }));
+    console.log('[VSL] desligadas: ' + tiradas.length + ' de ' + VSLS_DESLIGAR_291226.length + ' · ' + ficam.length + ' continuam ligadas.');
+  } catch (e) { console.error('[VSL] desligar as sem projeto:', e.message); }
+}
+setTimeout(_desligarVslsSemProjeto, 28 * 1000);
+
 const MCP_FERRAMENTAS = [
   { name: 'listar_projetos',
     description: 'Lista os projetos (dashboards), funis, quizzes e VSLs disponíveis, com os ids. Use antes das outras ferramentas quando precisar de um id.',
