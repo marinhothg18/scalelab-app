@@ -263,6 +263,11 @@ Stored on `sl_usuarios[].cargo`. Known values: `Diretoria`, `Gestor de Tráfego`
 - `Gestor de Projeto` (18/12/2026): as mesmas páginas do Gestor de Tráfego, de todos os projetos, e conta como gestor (`_ehGestor` no
   app, `CARGOS_NEGOCIO` no servidor, junto com Dono e Sócio): vê, cria e aprova todas as demandas e rituais, vê valores e contato de
   cliente em Projetos. Não vê Gestão, RH, Financeiro nem Configurações, não mexe na Meta (`authMeta`) e não recebe aviso de venda.
+- `Expert` (29/12/2026): a dona do produto, só olha. Análise de tráfego › Resumo e, no projeto dela, Resultado, Mapa, Análise de VSL,
+  Vendas e Reembolsos. Precisa de projeto marcado em `sl_usuarios[].projetos` (sem nenhum, não vê nada) e usa o corte do "Sócio por
+  projeto" com uma lista própria e mais curta: `_ROTAS_DO_EXPERT` e `_EXPERT_CHAVES` (server.js), `PAGINAS_EXPERT` e `FN_ABAS_DO_EXPERT`
+  (app). Não recebe nome, e-mail nem telefone de cliente, nem nome de campanha ou de conjunto; tudo que grava é recusado (a própria conta,
+  sim). Não entra no RH nem recebe aviso de venda ou relatório. Tela nova nasce fechada. `test/expert.test.js`.
 - `Copy`: Demandas, Criativos, Rituais, Arquivos por projeto e Projetos.
 - `Editor`: Demandas, Criativos, Arquivos por projeto, e Rituais só se estiver em algum ritual.
 - Todos: Dashboard, Chat, Ad Library e Notificações. Rituais de quem não é gestor mostram só aqueles em que a pessoa participa.

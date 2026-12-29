@@ -36,6 +36,8 @@ test('menu e navegação seguem o cargo', () => {
   assert.deepStrictEqual(ve(r, { cargo: 'Gestor de Tráfego' }), [...todos, 'metricas', 'adsmetrics', 'funis'].sort((a, b) => PAGINAS.indexOf(a) - PAGINAS.indexOf(b)));
   assert.deepStrictEqual(ve(r, { cargo: 'Gestor de Projeto' }), PAGINAS.filter(p => !['gestao', 'financeiro', 'configuracoes', 'protocolo'].includes(p)), 'Gestor de Projeto: tudo da operação, sem Gestão, Financeiro e Configurações');
   assert.strictEqual(r._podeMexerNaMeta({ cargo: 'Gestor de Projeto' }), false, 'não pausa campanha nem muda orçamento');
+  assert.deepStrictEqual(ve(r, { cargo: 'Expert', projetos: ['DEBORA'] }).sort(), ['adsmetrics', 'funis'], 'Expert: só o Resumo da Análise de tráfego e o projeto dela');
+  assert.strictEqual(r._podeMexerNaMeta({ cargo: 'Expert' }), false);
   assert.deepStrictEqual(ve(r, { cargo: 'Copy' }), [...todos, 'funis'].sort((a, b) => PAGINAS.indexOf(a) - PAGINAS.indexOf(b)), 'Copy: sem Tráfego e Análise, com Projetos');
   assert.deepStrictEqual(ve(r, { cargo: 'Editor', nome: 'Ana Editora' }), todos, 'Editor num ritual: vê Rituais, sem Projetos');
   assert.deepStrictEqual(ve(r, { cargo: 'Editor', nome: 'Beto' }), todos.filter(p => p !== 'rituais'), 'Editor em nenhum ritual: sem Rituais');
@@ -138,6 +140,7 @@ test('gestor de projeto: opera todos os projetos, sem Financeiro, RH, equipe nem
   assert.deepStrictEqual([p.canSeeAllDemandas, p.canCreate, p.canDelete, p.canSeeApenasDir, p.canAccessConfig, p.allowedStatuses.length], [true, true, false, false, false, 2]);
   assert.strictEqual(ctx.getCargoPermissions('Copy').canSeeAllDemandas, false);
   assert.match(html, /<option value="Gestor de Projeto">/, 'dá pra escolher o cargo no cadastro');
+  assert.match(html, /<option value="Expert">/, 'e o de Expert também');
 
   const dono = (await chamar('POST', '/api/auth/login', { corpo: { email: 'thiago@axcend.com', senha: 'axcend2026' } })).dados.token;
   const agora = Date.now();

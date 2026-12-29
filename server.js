@@ -6063,7 +6063,7 @@ function _metaPanorama(db, de, ate, projeto, filtros, u) {
     const nome = String(p.produto || '(sem nome)').trim() || '(sem nome)', pr = porProduto[nome] || (porProduto[nome] = { produto: nome, vendas: 0, receita: 0 });
     pr.vendas++; pr.receita += Number(p.valor) || 0;
   });
-  const pl = _planosDoPanorama(db, de, ate, porProduto), custos = _custosCfg(db);
+  const pl = _planosDoPanorama(db, de, ate, porProduto, _projetosDoLimite(u) ? vistos : null), custos = _custosCfg(db);
   return {
     ok: true, momento: new Date().toISOString(), fonte: 'meta',
     kpis: Object.assign({}, tot, { roas: 0, ticket: 0, cpa: 0 }),
@@ -6172,8 +6172,9 @@ function _metaRotaPeriodo(req, res) {
 app.get('/api/metricas/meta/painel', authUsuario, (req, res) => {
   const p = _metaRotaPeriodo(req, res); if (!p) return;
   try {
-    const db = readDB(), mc = _metaCfg(db) || {};
-    res.json(Object.assign({ ok: true, conectada: !!mc.accessToken, contas: (mc.contas || []).length }, _metaPainel(db, p.de, p.ate, p.projeto)));
+    const db = readDB(), mc = _metaCfg(db) || {}, painel = _metaPainel(db, p.de, p.ate, p.projeto);
+    if (_ehExpert(req.user)) painel.porCampanha = [];   // o Expert vê o projeto, não campanha por campanha
+    res.json(Object.assign({ ok: true, conectada: !!mc.accessToken, contas: (mc.contas || []).length }, painel));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.get('/api/metricas/meta/niveis', authUsuario, (req, res) => {
@@ -6187,7 +6188,8 @@ app.get('/api/metricas/meta/panorama', authUsuario, (req, res) => {
   const p = _metaRotaPeriodo(req, res); if (!p) return;
   try {
     const db = readDB(), fil = _metaFiltrosDe(req.query);
-    res.json(_panoramaComTmx(_metaPanorama(db, p.de, p.ate, p.projeto, fil, req.user), p.de, p.ate, '', fil, { nomeProj: p.projeto, meta: true }));
+    const pano = _panoramaComTmx(_metaPanorama(db, p.de, p.ate, p.projeto, fil, req.user), p.de, p.ate, '', fil, { nomeProj: p.projeto, meta: true });
+    res.json(_ehExpert(req.user) ? Object.assign({}, pano, { porUtm: [] }) : pano);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 // o que dá pra filtrar no Resumo: as contas do projeto (Projetos › Integrações) e as plataformas e produtos das vendas
@@ -6197,7 +6199,8 @@ app.get('/api/metricas/meta/filtros', authUsuario, (req, res) => {
     const db = readDB(), projeto = String(req.query.projeto || '').slice(0, 80), cfg = _projMetaCfg(db), nomes = _contaNomes();
     const ps = projeto ? [projeto] : _metaProjetosDaFonte(db, req.user);
     let ids = [...new Set(ps.flatMap(x => (cfg[x] && cfg[x].contas) || []).map(String))];
-    if (!ids.length) ids = _q('SELECT DISTINCT conta FROM meta_camp_dia WHERE dia>=?').all(_diaBR(Date.now() - 29 * 86400000)).map(x => String(x.conta)).filter(Boolean);
+    // sem conta escolhida em lugar nenhum, as que gastaram no mês; quem tem limite não vê as contas da empresa
+    if (!ids.length && !_projetosDoLimite(req.user)) ids = _q('SELECT DISTINCT conta FROM meta_camp_dia WHERE dia>=?').all(_diaBR(Date.now() - 29 * 86400000)).map(x => String(x.conta)).filter(Boolean);
     const doPed = projeto ? _pedidoDoProjetoFn(db, projeto) : null, plats = new Set(), prods = new Set();
     _q('SELECT produto, funil, plataforma FROM pedidos WHERE pago=1 AND dia>=?').all(_diaBR(Date.now() - 89 * 86400000)).forEach(x => {
       if (doPed && !doPed(x)) return;
@@ -6715,13 +6718,15 @@ setTimeout(_tickEventosUtmify, 40 * 1000);   // no boot ja monta a base de compa
 // conta, plataforma ou produto fica de fora da soma.
 // Vendas por plano do Resumo: as duas fontes (Utmify e Meta) usam a mesma conta. porProduto só vale quando não há venda
 // individual do webhook (é o que a Utmify mandava por nome de produto).
-function _planosDoPanorama(dbPl, deQuery, ateQuery, porProduto) {
+// soPedidos: o conjunto de pedidos que a pessoa pode ver (Sócio por projeto e Expert); sem ele, todas as vendas.
+function _planosDoPanorama(dbPl, deQuery, ateQuery, porProduto, soPedidos) {
     const cfgPl = _planosCfg(dbPl);
     const vendasInd = (Array.isArray(dbPl.store[KEY_VENDAS]) ? dbPl.store[KEY_VENDAS] : [])
       .filter(v => {
         const dia = String(v.recebidoEm || '').slice(0, 10);
         if (deQuery && dia < deQuery) return false;
         if (ateQuery && dia > ateQuery) return false;
+        if (soPedidos && !soPedidos.has(String(v.pedidoId || '').trim().slice(0, 60))) return false;
         // so venda que entrou de fato; pendente, carrinho perdido e reembolso nao sao faturamento
         return _vendaPaga(v);
       });
@@ -7113,7 +7118,7 @@ function _panoramaComTmx(pano, de, ate, projetoId, filtros, opc) {
       margem: _margem(receita, inv, n, _custosCfg(db)),
       porHora, acum, vendasHora, aprovacao, porDashboard, tmxPorConta, tmxSemCampanha,
       produtos: Object.values(porProduto).sort((a, b) => b.receita - a.receita)
-    });
+    }, opc && opc.planosDoProjeto ? _planosDoPanorama(db, ini, fim, porProduto, new Set(pagas.map(p => String(p.pedido || p.id)))) : null);
   } catch (e) {
     console.error('[TMX] faturamento do panorama falhou, ficou o da Utmify:', e.message);
     return pano;
@@ -7156,7 +7161,9 @@ app.get('/api/metricas/utmify/panorama', authUsuario, async (req, res) => {
   const chave = 'panorama|' + de + '|' + ate + '|' + projeto + '|' + filtros.conta + '|' + filtros.plataforma + '|' + filtros.produto;
   // o botão Atualizar pede o número de agora; o piso de 10s segura clique repetido
   const pronto = _vivoGet(chave, req.query.forcar === '1' ? 10 * 1000 : 45 * 1000);
-  if (pronto) return res.json(Object.assign({ doCache: true }, _panoramaComTmx(pronto, de, ate, projeto, filtros)));
+  // quem só vê os próprios projetos: as vendas por plano são refeitas só com os pedidos deles (a resposta guardada soma a empresa)
+  const so = !!_projetosDoLimite(req.user), semPlanos = x => (so ? Object.assign({}, x, { planos: [], vendasIndividuais: 0 }) : x);
+  if (pronto) return res.json(Object.assign({ doCache: true }, _panoramaComTmx(semPlanos(pronto), de, ate, projeto, filtros, { planosDoProjeto: so })));
   try {
     const saida = await _vivoUmaVez(chave, async () => {
       const s = await _utmifyPanorama(de, ate, projeto, filtros);
@@ -7164,7 +7171,7 @@ app.get('/api/metricas/utmify/panorama', authUsuario, async (req, res) => {
       if (!(s.erros || []).length) _vivoSet(chave, s);
       return s;
     });
-    res.json(_panoramaComTmx(saida, de, ate, projeto, filtros));
+    res.json(_panoramaComTmx(semPlanos(saida), de, ate, projeto, filtros, { planosDoProjeto: so }));
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -9002,7 +9009,7 @@ app.get('/api/store', authUsuario, (req, res) => {
   const safe = _filtrarKeysPorCargo(Object.assign({}, baseStore), req);
   if (safe['sl_usuarios']) safe['sl_usuarios'] = _stripSenhas(safe['sl_usuarios']);
   if (safe['sl_lixeira']) safe['sl_lixeira'] = _lixeiraParaQuemPede(safe['sl_lixeira'], req);
-  if (_projetosDoLimite(req.user)) _recortarStore(safe, db, req.user);
+  if (_projetosDoLimite(req.user)) _recortarStore(safe, db, req.user, true);
   res.json(safe);
 });
 
@@ -10879,6 +10886,7 @@ function _semSenhaNoItem(it) {
 // Contas, permissões, plataforma e o que guarda segredo: só a Diretoria. O resto segue o cargo
 // (_podeChave): o Sócio mexe no RH e nos candidatos, como no app.
 function _podeLixeira(req, k, item) {
+  if (_ehExpert(req.user)) return false;
   if (_projetosDoLimite(req.user)) {
     const dentro = _LIMITE_POR_ITEM[k];
     if (!dentro || _LIMITE_SO_LER.has(k)) return false;
@@ -10936,16 +10944,46 @@ const SESSAO_BUMP_MS = 60 * 60 * 1000;
 // marcado continua como antes. O corte é aqui no servidor, a tela só acompanha. Rota que não estiver em
 // _ROTAS_DO_LIMITADO é recusada, então rota nova nasce fechada para essa pessoa. O projeto é o nome que
 // aparece em Projetos: bate com o dashboard da Utmify, com f.projeto dos funis e com o nicho ou a oferta.
+// Expert (29/12/2026, pedido do Thiago): a dona do produto acompanha o resultado do projeto dela, sem mexer em nada e
+// sem ver cliente. Usa o mesmo corte, com uma lista própria e bem menor (_ROTAS_DO_EXPERT). Ao contrário do Sócio, sem
+// projeto marcado a lista volta vazia, não nula: Expert sem projeto não vê nada.
+const _ehExpert = u => !!(u && u.cargo === 'Expert');
 function _projetosDoLimite(u) {
-  if (!u || u.cargo !== 'Sócio' || !Array.isArray(u.projetos)) return null;
-  const l = u.projetos.map(p => String(p || '').trim()).filter(Boolean);
-  return l.length ? l : null;
+  if (!u) return null;
+  const expert = _ehExpert(u);
+  if (!expert && (u.cargo !== 'Sócio' || !Array.isArray(u.projetos))) return null;
+  const l = _listaSe(u.projetos).map(p => String(p || '').trim()).filter(Boolean);
+  return l.length || expert ? l : null;
 }
 const _listaSe = v => Array.isArray(v) ? v : [];
+// De que projeto é cada VSL: o que foi escolhido na tela ou, sem escolha, o nome do vídeo contra o nome e os links dos
+// funis (a mesma conta do vsProjetoAuto do app). Casou com um projeto só, é dele; com nenhum ou com dois, fica sem projeto.
+const _VSL_COMUNS = new Set(['vsl', 'lead', 'nova', 'novo', 'pagina', 'pag', 'copy', 'teste', 'bio', 'insta', 'pay', 'kiwify', 'direto', 'mp4', 'com', 'br', 'http', 'https',
+  'www', 'the', 'checkout', 'obrigado', 'upsell', 'principal', 'completa', 'otimizada', 'editado', 'copia']);
+const _vslTokens = t => _nrm(t).split(/[^a-z0-9]+/).filter(x => x.length >= 3 && !_VSL_COMUNS.has(x));
+function _vslsPorProjeto(s) {
+  const salvo = s.sl_vsl_projetos && typeof s.sl_vsl_projetos === 'object' && !Array.isArray(s.sl_vsl_projetos) ? s.sl_vsl_projetos : {}, out = new Map();
+  Object.keys(salvo).forEach(id => { if (salvo[id]) out.set(String(id), String(salvo[id])); });
+  const ocultos = Array.isArray(s.sl_projetos_ocultos) ? s.sl_projetos_ocultos : ['Principal'], doProj = {};
+  _listaSe(s.sl_funis).forEach(f => {
+    if (!f || !f.projeto || ocultos.includes(f.projeto)) return;
+    const c = doProj[f.projeto] || (doProj[f.projeto] = new Set());
+    _vslTokens([f.nome].concat(_listaSe(f.etapas).map(x => (x && x.url) || '')).join(' ')).forEach(t => c.add(t));
+  });
+  // com o token no Railway a lista de vídeos não fica no banco: vale a última lida, que está na memória
+  const guardada = _listaSe((s[KEY_VTURB] || {}).players);
+  (guardada.length ? guardada : _vtListaMem.lista || []).forEach(p => {
+    if (!p || salvo[p.id] !== undefined) return;
+    const vt = _vslTokens(p.nome);
+    const achou = Object.keys(doProj).filter(k => vt.some(a => [...doProj[k]].some(b => a === b || a.indexOf(b) === 0 || (a.length >= 5 && b.indexOf(a) === 0 && b.length - a.length <= 1))));
+    if (achou.length === 1) out.set(String(p.id), achou[0]);
+  });
+  return out;
+}
 function _escopoDe(db, u) {
   const projetos = _projetosDoLimite(u) || [], nomes = new Set(projetos.map(_nrm)), s = db.store;
   const e = { projetos, nomes, nichos: new Set(), nichosVer: new Set(), ofertas: new Set(), rotulos: new Set(nomes),
-    dashs: new Map(), funis: new Set(), slugs: new Set(), quizzes: new Set(), players: new Set() };
+    dashs: new Map(), funis: new Set(), slugs: new Set(), quizzes: new Set(), players: new Set(), vsls: {} };
   _listaSe(s.sl_nichos).forEach(n => { if (n && nomes.has(_nrm(n.nome))) { e.nichos.add(String(n.id)); e.nichosVer.add(String(n.id)); } });
   _listaSe(s.sl_ofertas_v2).forEach(o => {
     if (!o || !(e.nichos.has(String(o.nichoId)) || nomes.has(_nrm(o.nome)) || nomes.has(_nrm(o.projetoFunil)))) return;
@@ -10957,8 +10995,7 @@ function _escopoDe(db, u) {
   _listaSe(s.sl_funis).filter(doProj).forEach(f => e.funis.add(String(f.id)));
   _listaSe(s.sl_redirecionadores).filter(doProj).forEach(r => e.slugs.add(String(r.slug)));
   _listaSe(s.sl_quizzes).filter(doProj).forEach(q => e.quizzes.add(String(q.id)));
-  const vsl = s.sl_vsl_projetos && typeof s.sl_vsl_projetos === 'object' ? s.sl_vsl_projetos : {};
-  Object.keys(vsl).forEach(id => { if (nomes.has(_nrm(vsl[id]))) e.players.add(String(id)); });
+  if (nomes.size) _vslsPorProjeto(s).forEach((p, id) => { if (nomes.has(_nrm(p))) { e.players.add(id); e.vsls[id] = p; } });
   return e;
 }
 function _itemNoEscopo(it, e) {
@@ -10979,17 +11016,37 @@ const _LIMITE_POR_ITEM = {
 };
 const _LIMITE_SO_LER = new Set(['sl_ofertas_v2', 'sl_nichos']);
 // sem projeto, mas o app precisa pra abrir (usuários, chat, Ad Library); o resto do banco não sai
-const _LIMITE_GERAIS = new Set(['sl_usuarios', 'msgs', 'sl_chats', 'cfg', 'equipe', 'sl_checklists', 'cri_status', 'valores_cultura', 'edu', 'adlib', 'swipes', 'sl_permissoes_roles', 'sl_modulos_arquivados']);
+const _LIMITE_GERAIS = new Set(['sl_usuarios', 'msgs', 'sl_chats', 'cfg', 'equipe', 'sl_checklists', 'cri_status', 'valores_cultura', 'edu', 'adlib', 'swipes', 'sl_permissoes_roles', 'sl_modulos_arquivados', 'sl_vsl_metas']);
 const _LIMITE_GERAIS_GRAVA = new Set(['msgs', 'sl_chats']);
+// O Expert recebe só o que as telas dele usam, e o nicho e a oferta só com o nome (o resto da ficha é da equipe)
+const _EXPERT_CHAVES = new Set(['sl_usuarios', 'sl_funis', 'sl_redirecionadores', 'sl_ofertas_v2', 'sl_nichos', 'cfg', 'sl_modulos_arquivados', 'sl_projetos_ocultos',
+  'sl_vsl_projetos', 'sl_vsl_ativas', 'sl_vsl_lead', 'sl_vsl_metas']);
+const _soCampos = (x, campos) => { const o = {}; campos.forEach(c => { if (x && x[c] !== undefined) o[c] = x[c]; }); return o; };
+function _recorteDoExpert(k, v, e, u) {
+  if (!_EXPERT_CHAVES.has(k)) return undefined;
+  if (k === 'sl_usuarios') return _listaSe(v).filter(x => x && String(x.id) === String(u.id));
+  if (k === 'cfg') return _soCampos(v, ['projeto', 'cotacaoUSD']);
+  const c = _recorteDaChave(k, v, e);
+  if (k === 'sl_ofertas_v2') return _listaSe(c).map(o => _soCampos(o, ['id', 'nome', 'nichoId', 'projetoFunil', '_updatedAt']));
+  if (k === 'sl_nichos') return _listaSe(c).map(n => _soCampos(n, ['id', 'nome', 'cor', '_updatedAt']));
+  if (k === 'sl_funis') return _listaSe(c).map(f => Object.assign({}, f, { fontes: _listaSe(f.fontes).map(o => { const x = Object.assign({}, o); delete x.utmCampanha; return x; }) }));
+  return c;
+}
 function _recorteDaChave(k, v, e, u) {
+  if (_ehExpert(u)) return _recorteDoExpert(k, v, e, u);
   if (_LIMITE_POR_ITEM[k]) return Array.isArray(v) ? v.filter(x => _LIMITE_POR_ITEM[k](x, e)) : undefined;
   if (k === 'sl_notifs') return _listaSe(v).filter(n => n && n.destId === u.id);
   if (k === 'sl_lixeira') return _listaSe(v).filter(x => x && _LIMITE_POR_ITEM[x.sourceKey] && !_LIMITE_SO_LER.has(x.sourceKey) && _LIMITE_POR_ITEM[x.sourceKey](x.data, e));
-  if (k === 'sl_vsl_projetos') { if (!v || typeof v !== 'object') return undefined; const o = {}; Object.keys(v).forEach(id => { if (e.players.has(String(id))) o[id] = v[id]; }); return o; }
+  if (k === 'sl_vsl_projetos') return e.vsls;
+  if (k === 'sl_vsl_ativas') return Array.isArray(v) ? v.filter(id => e.players.has(String(id))) : undefined;
+  if (k === 'sl_vsl_lead') { const o = {}; Object.keys(v && typeof v === 'object' ? v : {}).forEach(id => { if (e.players.has(String(id))) o[id] = v[id]; }); return o; }
+  if (k === 'sl_projetos_ocultos') return Array.isArray(v) ? v.filter(p => e.nomes.has(_nrm(p))) : undefined;
   return _LIMITE_GERAIS.has(k) ? v : undefined;
 }
-function _recortarStore(store, db, u) {
+function _recortarStore(store, db, u, tudo) {
   const e = _escopoDe(db, u);
+  // de que projeto é cada VSL sai pronto daqui, mesmo sem ninguém ter escolhido na tela
+  if (tudo && !store.sl_vsl_projetos) store.sl_vsl_projetos = {};
   Object.keys(store).forEach(k => { const v = _recorteDaChave(k, store[k], e, u); if (v === undefined) delete store[k]; else store[k] = v; });
 }
 // o que pode ser gravado por quem tem projeto: devolve a lista já cortada, ou null para recusar
@@ -11020,6 +11077,16 @@ const _limNome = campo => (req, e) => {
   req.query[campo] = e.projetos[0];
   return true;
 };
+// fonte Meta: o projeto pedido vira o nome certo de Projetos › Integrações (a conta compara letra por letra). Sem projeto,
+// o primeiro da pessoa: em branco, a rota somaria a empresa toda.
+const _limMeta = (req, e, db) => {
+  const v = String(req.query.projeto || '');
+  if (v && !e.nomes.has(_nrm(v))) return false;
+  const nome = v || e.projetos.find(p => _metaProjDe(db, p)) || e.projetos[0];
+  if (!nome) return false;
+  req.query.projeto = _metaProjDe(db, nome) || nome;
+  return true;
+};
 const _limFunil = (req, e) => e.funis.has(String(req.query.funil || ''));
 const _limUltimo = req => decodeURIComponent(req.path.split('/').pop() || '');
 function _limCampanha(id, nome, e, db) {
@@ -11046,7 +11113,7 @@ const _ROTAS_DO_LIMITADO = [
   ['GET', /^\/api\/metricas\/consolidado$/, _limDash('projeto')],
   ['GET', /^\/api\/metricas\/tmx-campanhas$/, (req, e) => req.query.fonte === 'meta' ? _limNome('projeto')(req, e) : _limDash('projeto')(req, e)],
   // fonte Meta da Análise: o projeto é o nome de Projetos › Integrações; a lista de projetos já sai cortada
-  ['GET', /^\/api\/metricas\/meta\/(painel|niveis)$/, _limNome('projeto')], ['GET', /^\/api\/metricas\/meta\/projetos$/],
+  ['GET', /^\/api\/metricas\/meta\/(painel|niveis|panorama|filtros|anuncios|tempo-real|cobertura-utm)$/, _limMeta], ['GET', /^\/api\/metricas\/meta\/projetos$/], ['GET', /^\/api\/metricas\/fonte$/],
   ['GET', /^\/api\/funil\/cliques$/, _limDash('projeto')], ['GET', /^\/api\/criativos\/ate-a-venda$/, _limDash('projeto')],
   ['GET', /^\/api\/metricas\/utmify\/anuncio$/, (req, e) => { const v = String(req.query.dashboard || ''); return e.dashs.has(v) || e.nomes.has(_nrm(v)); }],
   ['GET', /^\/api\/metricas\/campanha$/, (req, e, db) => _limCampanha(String(req.query.id || '').replace(/\D/g, ''), String(req.query.nome || ''), e, db)],
@@ -11071,13 +11138,34 @@ const _ROTAS_DO_LIMITADO = [
   ['GET', /^\/api\/quiz\/stats$/, (req, e) => e.quizzes.has(String(req.query.quiz || ''))],
   ['GET', /^\/api\/quiz\/slug-livre$/], ['POST', /^\/api\/quiz\/imagem$/],
   ['GET', /^\/api\/vturb\/(retencao|retencao-por-origem|por-campo|origem|origem-curvas)$/, (req, e) => e.players.has(String(req.query.player || ''))],
-  ['GET', /^\/api\/vturb\/painel$/, (req, e) => { if (!e.players.size) return false; req.query.players = [...e.players].join(','); return true; }],
+  ['GET', /^\/api\/vturb\/painel$/, (req, e) => {
+    // só as dela, entre as que a tela pediu; sem nenhuma, um id que não existe (em branco, a rota traria as 8 mais novas da conta)
+    const pedidas = String(req.query.players || '').split(',').map(x => x.trim()).filter(x => e.players.has(x));
+    req.query.players = (pedidas.length ? pedidas : [...e.players]).join(',') || 'nenhuma';
+    return true;
+  }],
   ['GET', /^\/api\/desenhos$/, _limNome('projeto')],
   ['GET', /^\/api\/desenhos\/[^/]+$/, (req, e, db) => { const d = _desenhos(db).find(x => x.id === _limUltimo(req)); return !!d && e.nomes.has(_nrm(d.projeto)); }],
   ['POST', /^\/api\/desenhos$/, (req, e, db) => { const b = req.body || {}, d = b.id ? _desenhos(db).find(x => x.id === String(b.id)) : null; return e.nomes.has(_nrm(b.projeto)) && (!d || e.nomes.has(_nrm(d.projeto))); }]
 ];
+// ── O QUE O EXPERT ABRE (29/12/2026) ──
+// Análise de tráfego › Resumo e, no projeto dele, Resultado, Mapa, Análise de VSL, Vendas e Reembolsos. Só leitura, e a regra
+// de projeto de _ROTAS_DO_LIMITADO vale por cima. Sem projeto marcado, só a carga do app (vazia).
+const _ROTAS_DO_EXPERT = [
+  /^\/api\/metricas\/(fonte|utmify\/projetos|meta\/(projetos|painel|panorama|filtros))$/, /^\/api\/vendas\/por-canal$/,
+  /^\/api\/funil\/(resultado|stats|mapa-numeros|blocos|agora)$/, /^\/api\/projeto\/(vendas|reembolsos)$/,
+  /^\/api\/vturb\/(painel|retencao|retencao-por-origem|por-campo|origem|origem-curvas)$/
+];
+function _expertPassa(req) {
+  if (req.method !== 'GET') return false;
+  if (/^\/api\/(store|updates\/\d+)$/.test(req.path)) return true;
+  // a VSL separada por campanha ou por conjunto traria os nomes que o Expert não vê; por anúncio, posição e fonte, pode
+  if (/^\/api\/vturb\//.test(req.path) && /campai|medium/i.test(String(req.query.campo || '') + ' ' + String(req.query.chave || ''))) return false;
+  return _projetosDoLimite(req.user).length > 0 && _ROTAS_DO_EXPERT.some(r => r.test(req.path));
+}
 function _limitadoPassa(req, db) {
   if (!_projetosDoLimite(req.user)) return true;
+  if (_ehExpert(req.user) && !_expertPassa(req)) return false;
   const regra = _ROTAS_DO_LIMITADO.find(r => r[0] === req.method && r[1].test(req.path));
   if (!regra) return false;
   if (!regra[2]) return true;
@@ -11121,7 +11209,8 @@ const CARGOS_NEGOCIO = new Set(['Diretoria', 'Sócio', 'Gestor de Projeto']);
 const CARGOS_AVISO_VENDA = new Set(['Diretoria', 'Sócio']);   // o aviso de venda no celular
 function authNegocio(req, res, next) {
   authUsuario(req, res, () => {
-    if (!req.user || !CARGOS_NEGOCIO.has(req.user.cargo)) return res.status(403).json({ error: 'Acesso restrito ao Dono, aos sócios e ao gestor de projeto.' });
+    // o Expert só chega aqui nas rotas de _ROTAS_DO_EXPERT: o authUsuario já barrou o resto
+    if (!req.user || !(CARGOS_NEGOCIO.has(req.user.cargo) || _ehExpert(req.user))) return res.status(403).json({ error: 'Acesso restrito ao Dono, aos sócios e ao gestor de projeto.' });
     next();
   });
 }
@@ -11139,7 +11228,7 @@ function authMeta(req, res, next) {
 // o Financeiro da Diretoria; o Sócio com projeto só entra no resultado, e a rota corta o que ele vê
 function authFinDoProjeto(req, res, next) {
   authUsuario(req, res, () => {
-    if (_ehDiretoria(req) || _projetosDoLimite(req.user)) return next();
+    if (_ehDiretoria(req) || (_projetosDoLimite(req.user) && !_ehExpert(req.user))) return next();
     res.status(403).json({ error: 'Acesso restrito à Diretoria.' });
   });
 }
@@ -14783,9 +14872,17 @@ app.get('/api/vturb/painel', authUsuario, async (req, res) => {
   try {
     const cfg = _vturbExige();
     const per = _vturbPeriodo(req);
+    // servidor recém-ligado, sem a lista de vídeos: lê antes de dizer quais são os da pessoa com limite de projeto
+    if (_projetosDoLimite(req.user) && !_vtListaMem.lista && !_listaSe((readDB().store[KEY_VTURB] || {}).players).length) {
+      await _vturbListaFresca(cfg);
+      req.query.players = [..._escopoDe(readDB(), req.user).players].join(',') || 'nenhuma';
+    }
     const chave = 'vturb-painel|' + per.de + '|' + per.ate + '|' + String(req.query.players || '');
+    // o guardado é o mesmo pra todo mundo: a lista completa da conta sai cortada pra quem tem limite de projeto
+    const dela = _projetosDoLimite(req.user) ? _escopoDe(readDB(), req.user).players : null;
+    const cortar = x => (dela ? Object.assign({}, x, { todos: x.todos.filter(p => dela.has(String(p.id))), limitado: false }) : x);
     const pronto = _vivoGet(chave, 120 * 1000);
-    if (pronto) return res.json(Object.assign({ doCache: true }, pronto));
+    if (pronto) return res.json(Object.assign({ doCache: true }, cortar(pronto)));
 
     // Lista SEMPRE fresca: usar o cache da configuracao escondia videos criados
     // depois que o token foi salvo.
@@ -14847,7 +14944,7 @@ app.get('/api/vturb/painel', authUsuario, async (req, res) => {
       limitado: limitado };
     // lista velha não fica guardada: o próximo carregamento tenta a VTurb de novo
     if (lst.fresca) _vivoSet(chave, saida);
-    res.json(saida);
+    res.json(cortar(saida));
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -17631,8 +17728,8 @@ app.get('/api/pessoa/:id', authUsuario, (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// quem vê valores em R$ (faturamento, ticket, pagamentos): Diretoria, Sócio e Gestor de Projeto
-const _ehDir = req => !!(req && req.user && CARGOS_NEGOCIO.has(req.user.cargo));
+// quem vê valores em R$ (faturamento, ticket, pagamentos): Diretoria, Sócio, Gestor de Projeto e o Expert (nas rotas dele)
+const _ehDir = req => !!(req && req.user && (CARGOS_NEGOCIO.has(req.user.cargo) || _ehExpert(req.user)));
 const _semValor = t => String(t || '').replace(/\s*·\s*R\$\s*[\d.,]+/g, '');
 // "Ydeshi G. O.": o primeiro nome inteiro e as iniciais do resto
 // ── QUEM É A PESSOA (pixel: e-mail ou telefone digitado numa página sua) ──
@@ -17830,6 +17927,7 @@ function _campContaDash() {
   return m;
 }
 async function _campanhasPeriodo(de, ate, projetoId, maxBuscas) {
+  if (projetoId === _META_NENHUM) return { porDia: {}, faltam: 0, erros: [] };
   const dias = [];
   for (let t = Date.parse(ate + 'T12:00:00Z'); dias.length < 400; t -= 86400000) {
     const d = new Date(t).toISOString().slice(0, 10);
@@ -17870,7 +17968,13 @@ function _descRegra(f) {
   const x = fontes.find(y => y.utmCampanha); if (x) return 'campanha ' + x.utmCampanha;
   return '';
 }
-async function _projetoIdDoFunil(f) {
+// req: quem pede. Projeto sem dashboard e sem conta da Meta volta em branco, e em branco a conta do gasto soma a empresa
+// toda; para quem tem limite de projeto, vira um projeto que não existe (gasto zero).
+async function _projetoIdDoFunil(f, req) {
+  const id = await _projetoIdDoFunilCru(f);
+  return !id && req && _projetosDoLimite(req.user) ? _META_NENHUM : id;
+}
+async function _projetoIdDoFunilCru(f) {
   if (_gastoPelaMeta()) {
     // pela Meta não pergunta à Utmify: o id guardado do dashboard (o mesmo de antes) ou, sem dashboard, o nome do projeto da Meta
     const db = readDB(), nome = String(f.projeto || '').trim();
@@ -18120,9 +18224,11 @@ app.get('/api/funil/resultado', authNegocio, async (req, res) => {
     if (!esc) return res.status(404).json({ error: 'Funil não encontrado.' });
     const f = esc.f, per = _periodoMs(String(req.query.de || ''), String(req.query.ate || ''));
     const custos = _custosCfg(dbj);
+    // com limite de projeto, nada que some a empresa: nem a conferência, nem as tentativas e as vendas sem origem dos outros
+    const limite = !!_projetosDoLimite(req.user), expert = _ehExpert(req.user);
 
     // ── investimento: só as campanhas deste funil ──
-    const projetoId = await _projetoIdDoFunil(f);
+    const projetoId = await _projetoIdDoFunil(f, req);
     const camp = await _campanhasPeriodo(per.de, per.ate, projetoId, Number(req.query.buscar) === 0 ? 0 : 8);
     const regra = _regraCampanhas(f);
     const nomeCampanha = {}, contas = new Set(), porDiaGasto = {}, campIds = new Set();
@@ -18227,8 +18333,9 @@ app.get('/api/funil/resultado', authNegocio, async (req, res) => {
       ant = b;
     });
     if (queda) {
-      const tent = _q('SELECT motivo, COUNT(*) n FROM pedidos WHERE dia BETWEEN ? AND ? AND pago=0 AND motivo IS NOT NULL GROUP BY motivo ORDER BY n DESC')
-        .all(per.de, per.ate);
+      const tent = limite ? vendas.filter(o => !o.pago && o.motivo).map(o => ({ motivo: o.motivo, n: 1 }))
+        : _q('SELECT motivo, COUNT(*) n FROM pedidos WHERE dia BETWEEN ? AND ? AND pago=0 AND motivo IS NOT NULL GROUP BY motivo ORDER BY n DESC')
+          .all(per.de, per.ate);
       const totT = tent.reduce((a, r) => a + r.n, 0), cartao = tent.filter(r => /cart/i.test(r.motivo)).reduce((a, r) => a + r.n, 0);
       if (queda.para === 'compraram') {
         queda.frase = totT ? (Math.round(cartao / totT * 10) + ' de cada 10 tentativas que não pagaram foram ' + (cartao / totT >= 0.5 ? 'cartão recusado' : 'pix ou boleto sem pagar') +
@@ -18253,6 +18360,7 @@ app.get('/api/funil/resultado', authNegocio, async (req, res) => {
       } else {
         queda.frase = 'Esta é a passagem que mais perde gente no período.';
       }
+      if (expert) delete queda.acao;   // o botão leva pra telas que o Expert não abre
     }
 
     // ── por dia ──
@@ -18267,7 +18375,8 @@ app.get('/api/funil/resultado', authNegocio, async (req, res) => {
 
     // ── vendas sem origem (do projeto, no período) ──
     const semOrigemTodas = _q("SELECT * FROM pedidos WHERE dia BETWEEN ? AND ? AND pago=1 AND estorno=0 AND renovacao=0 AND sem_origem IS NOT NULL")
-      .all(per.de, per.ate).filter(o => { const pr = _produtoDe(o.produto, produtos); return !produtos.length || !pr || pr.projeto === f.projeto || pr.projeto === projetoId; });
+      .all(per.de, per.ate).filter(limite ? _pedidoDoProjetoFn(dbj, f.projeto)
+        : o => { const pr = _produtoDe(o.produto, produtos); return !produtos.length || !pr || pr.projeto === f.projeto || pr.projeto === projetoId; });
     const motivos = {};
     semOrigemTodas.forEach(o => { const m = motivos[o.sem_origem] || (motivos[o.sem_origem] = { motivo: o.sem_origem, vendas: 0, valor: 0 }); m.vendas++; m.valor += Number(o.valor) || 0; });
 
@@ -18304,8 +18413,8 @@ app.get('/api/funil/resultado', authNegocio, async (req, res) => {
       reembolsos: { vendas: Number(estornosTodos.n) || 0, valor: Number(estornosTodos.v) || 0 }
     };
 
-    res.json({ ok: true, funil: { id: f.id, nome: f.nome }, de: per.de, ate: per.ate, conferencia,
-      regra: _descRegra(f), semRegra: !regra, contas: contas.size, faltamDias: camp.faltam, erros: camp.erros,
+    res.json({ ok: true, funil: { id: f.id, nome: f.nome }, de: per.de, ate: per.ate, conferencia: limite ? null : conferencia,
+      regra: expert ? '' : _descRegra(f), semRegra: !regra, contas: contas.size, faltamDias: camp.faltam, erros: camp.erros,
       cards: {
         investimento: gasto, faturamento: fat, vendas: pagas.length, roas: gasto ? fat / gasto : 0, roasAlvo, roasEmpate,
         // Pedido do Thiago (30/11/2026): em cima, o bruto como na Análise (faturamento, ROAS e lucro); embaixo, o que
@@ -18330,9 +18439,9 @@ app.get('/api/funil/resultado', authNegocio, async (req, res) => {
         porProjeto: vendas.filter(o => o.por === 'projeto' && o.pago).length
       },
       topo: { investido: gasto, cliques, chegaram, checkout, compraram },
-      etapas, queda, dias, notas,
+      etapas, queda, dias, notas: expert ? [] : notas,
       semOrigem: { total: semOrigemTodas.length, motivos: Object.values(motivos).sort((a, b) => b.vendas - a.vendas) },
-      fontes, posicoes, posGasto: gp.tem, campanhas: Object.values(campanhas).sort((a, b) => b.gasto - a.gasto).slice(0, 30) });
+      fontes, posicoes, posGasto: gp.tem, campanhas: expert ? [] : Object.values(campanhas).sort((a, b) => b.gasto - a.gasto).slice(0, 30) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -20524,7 +20633,7 @@ app.get('/api/funil/mapa-numeros', authUsuario, async (req, res) => {
     try {
       // responde com o que já está guardado (sem esperar a Utmify) e manda
       // buscar o que falta em segundo plano: a próxima leitura já vem completa
-      const proj = await _projetoIdDoFunil(esc.f);
+      const proj = await _projetoIdDoFunil(esc.f, req);
       const camp = await _campanhasPeriodo(per.de, per.ate, proj, 0);
       _campAtualizarDepois(per.de, per.ate, proj);
       const regra = _regraCampanhas(esc.f);
@@ -20769,7 +20878,7 @@ app.get('/api/funil/blocos', authUsuario, async (req, res) => {
     // gasto por campanha (arquivo do Resultado, sem esperar a Utmify)
     let camps = [];
     try {
-      const proj = await _projetoIdDoFunil(f);
+      const proj = await _projetoIdDoFunil(f, req);
       const camp = await _campanhasPeriodo(per.de, per.ate, proj, 0);
       _campAtualizarDepois(per.de, per.ate, proj);
       Object.keys(camp.porDia).forEach(d => { camps = camps.concat(camp.porDia[d]); });
@@ -21036,6 +21145,7 @@ app.get('/api/funil/blocos', authUsuario, async (req, res) => {
     const fora = _q('SELECT p.pg, COUNT(DISTINCT p.visitante) n FROM paginas p WHERE p.dia BETWEEN ? AND ? AND p.interno=0 AND p.funil IN (' +
                     _ph(esc.ids.length) + ') AND NOT ' + esq.where + ' GROUP BY p.pg ORDER BY n DESC LIMIT 30')
       .all(per.de, per.ate, ...esc.ids, ...esq.args).filter(x => !esc.ignoradas.has(x.pg));
+    if (_ehExpert(req.user)) Object.values(nos).forEach(n => { delete n.porCampanha; delete n.regra; });   // campanha por campanha não é do Expert
     res.json({ ok: true, de: per.de, ate: per.ate, chegaram: todos.size, vendas: vendas.length, nos, fios, fora });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -21118,7 +21228,7 @@ app.get('/api/funil/fluxo', authUsuario, async (req, res) => {
     // fonte: o arquivo de campanhas do Resultado (sem esperar a Utmify)
     let cliques = null, investido = null;
     try {
-      const proj = await _projetoIdDoFunil(esc.f);
+      const proj = await _projetoIdDoFunil(esc.f, req);
       const camp = await _campanhasPeriodo(per.de, per.ate, proj, 0);
       _campAtualizarDepois(per.de, per.ate, proj);
       const regra = _regraCampanhas(esc.f);
@@ -23550,9 +23660,11 @@ function _funilStats(de, ate, funil) {
 
 app.get('/api/funil/stats', authUsuario, (req, res) => {
   try {
-    res.json(_funilStats(String(req.query.de || '').slice(0, 10),
+    const st = _funilStats(String(req.query.de || '').slice(0, 10),
                          String(req.query.ate || '').slice(0, 10),
-                         String(req.query.funil || '').slice(0, 80)));
+                         String(req.query.funil || '').slice(0, 80));
+    if (_ehExpert(req.user)) st.feed = [];   // o passo a passo de cada pessoa é da Jornada, que o Expert não vê
+    res.json(st);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -24910,7 +25022,7 @@ app.get('/api/projeto/vendas', authUsuario, (req, res) => {
       return { id: p.id, em: p.em, produto: p.produto, plano: p.plano, metodo: p.metodo, plataforma: p.plataforma || 'payt', estorno: !!p.estorno,
         renovacao: !!p.renovacao, valor: dir ? p.valor : null,
         origem: p.renovacao ? 'renovacao' : anuncio ? 'anuncio' : (p.cred_fonte ? 'organico' : 'sem'),
-        cred: { fonte: p.cred_fonte, camp: p.cred_camp, cont: p.cred_cont, canal: p.cred_canal, outroAparelho: !!p.cred_vis },
+        cred: { fonte: p.cred_fonte, camp: _ehExpert(req.user) ? '' : p.cred_camp, cont: p.cred_cont, canal: p.cred_canal, outroAparelho: !!p.cred_vis },
         link: ck && ck.entrada ? String(ck.entrada).replace(/^.*\/l\//, '/l/') : '', semOrigem: p.sem_origem || '', casou: p.casou || '',
         meta: p.capi_status ? { status: p.capi_status, n: sinais.length, sinais } : null };
     });
@@ -24934,8 +25046,9 @@ app.get('/api/projeto/reembolsos', authNegocio, (req, res) => {
     if (!projeto || !/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate)) return res.status(400).json({ error: 'Informe o projeto e o período.' });
     const db = readDB(), doProjeto = _pedidoDoProjetoFn(db, projeto);
     // contato: o registro de vendas guarda nome, e-mail e telefone do checkout (a base de pessoas não)
+    // (o Expert não recebe contato nenhum: sem lead pra baixar)
     const contato = {};
-    (Array.isArray(db.store[KEY_VENDAS]) ? db.store[KEY_VENDAS] : []).forEach(v => {
+    (Array.isArray(db.store[KEY_VENDAS]) && !_ehExpert(req.user) ? db.store[KEY_VENDAS] : []).forEach(v => {
       const k = String(v.pedidoId || '').trim().slice(0, 60); if (!k) return;
       const c = contato[k] || (contato[k] = {});
       if (!c.nome && v.cliente) c.nome = v.cliente;
@@ -24967,7 +25080,7 @@ app.get('/api/projeto/reembolsos', authNegocio, (req, res) => {
         valor: Number(r.valor) || Number(pg && pg.valor) || 0, compraEm: pg ? pg.em : null, reembolsoEm: r.em,
         tempoMs: pg ? Math.max(0, r.em - pg.em) : null, renovacao: !!base.renovacao,
         origem: base.renovacao ? 'renovacao' : (base.cred_cont || base.cred_camp) ? 'anuncio' : base.cred_fonte ? 'organico' : 'sem',
-        cred: { fonte: base.cred_fonte, camp: base.cred_camp, cont: base.cred_cont, canal: base.cred_canal },
+        cred: { fonte: base.cred_fonte, camp: _ehExpert(req.user) ? '' : base.cred_camp, cont: base.cred_cont, canal: base.cred_canal },
         nome: c.nome || '', email: c.email || '', telefone: c.telefone || '' });
     });
     // a taxa: reembolsos contra as vendas aprovadas do mesmo período
