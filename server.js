@@ -17139,7 +17139,8 @@ app.get('/api/paginas/agora', authUsuario, (req, res) => {
       const vd = _pVideo.get(v.vis);
       return { vis: v.vis, desde: v.desde || v.em, ult: v.em, aparelho: p.aparelho || '', sistema: p.sistema || '', navegador: p.navegador || '', pais: p.pais || '',
         origem: { fonte: s.fonte || '', midia: s.midia || '', camp: s.camp || '', cont: s.cont || '' }, chegou: s.inicio || null,
-        video: vd && vd.pg === pg && Date.now() - vd.em < AGORA_MS ? { seg: vd.seg, pitch: !!vd.pitch } : null,
+        // vd.pitch é o minuto do pitch da página: só passou quem já chegou nele (29/12/2026)
+        video: vd && vd.pg === pg && Date.now() - vd.em < AGORA_MS ? { seg: vd.seg, pitch: !!(vd.pitch && vd.seg >= vd.pitch) } : null,
         lead: ld ? { email: ld.email_mask || '', nome: ld.nome || '' } : null, comprou: (p.compras || 0) > 0, clicouComprar: !!p.checkout_em };
     }).sort((a, b) => a.desde - b.desde);
     res.json({ ok: true, pg, n: pessoas.length, pessoas, em: Date.now() });
@@ -26384,6 +26385,32 @@ function _cadastrarProdutosDoConcurso() {
   } catch (e) { console.error('[PRODUTOS] cadastrar os do CONCURSO:', e.message); }
 }
 setTimeout(_cadastrarProdutosDoConcurso, 25 * 1000);
+
+// Três VSLs de R$ 397 do Kalebe foram ligadas com o projeto da Débora aberto e ficaram marcadas nele, com o tráfego vindo do
+// CONCURSO (29/12/2026, o Thiago pediu pra passar). Uma vez só: se alguém mudar depois, fica como a pessoa deixou.
+const VSLS_CONCURSO_291226 = ['6b299a8dcbf133281097d9e7', '6b29b260b94f91c58a331520', '6b324374a9e4d76c06fdf261'];
+function _passarVslsProConcurso() {
+  if (!SOU_TMX) return;
+  try {
+    const marca = 'vsls_concurso_20261229';
+    if (!_pessoas() || _pCfg(marca)) return;
+    const db = readDB(), funil = _listaSe(db.store[KEY_FUNIS]).find(f => f && _nrm(f.projeto) === 'concurso');
+    if (!funil) return;
+    const salvo = db.store.sl_vsl_projetos, m = salvo && typeof salvo === 'object' && !Array.isArray(salvo) ? Object.assign({}, salvo) : {};
+    const mudou = VSLS_CONCURSO_291226.filter(id => m[id] !== funil.projeto).map(id => ({ id, de: m[id] || '' }));
+    if (mudou.length) {
+      mudou.forEach(x => { m[x.id] = funil.projeto; });
+      db.store.sl_vsl_projetos = m;
+      if (!db.timestamps) db.timestamps = {};
+      db.timestamps.sl_vsl_projetos = now();
+      audit(db, 'vsl_projeto_corrigido', 'sl_vsl_projetos', { para: funil.projeto, vsls: mudou, motivo: 'pedido do Thiago: VSLs do Kalebe marcadas em outro projeto' }, null);
+      writeDB(db);
+    }
+    _pCfg(marca, JSON.stringify({ em: Date.now(), mudou }));
+    console.log('[VSL] passadas pro ' + funil.projeto + ': ' + mudou.length + ' de ' + VSLS_CONCURSO_291226.length + '.');
+  } catch (e) { console.error('[VSL] passar pro CONCURSO:', e.message); }
+}
+setTimeout(_passarVslsProConcurso, 27 * 1000);
 
 const MCP_FERRAMENTAS = [
   { name: 'listar_projetos',

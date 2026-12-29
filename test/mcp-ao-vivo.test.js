@@ -140,6 +140,12 @@ test('ao vivo na chave completa: todos os projetos, um projeto, e quem veio sem 
   assert.match(await usar(tudo, 'quem_esta_ao_vivo', { projeto: 'nada' }), /Não achei o projeto "nada"[^\n]*CONCURSO, RENDA/);
 });
 
+test('tela de Páginas: "passou do pitch" só em quem já chegou nele', async () => {
+  const d = (await chamar('GET', '/api/paginas/agora?url=' + encodeURIComponent(PG), { token: dono })).dados;
+  const v = Object.fromEntries(d.pessoas.map(p => [p.vis, p.video]));
+  assert.deepStrictEqual([v.pessoaana, v.pessoabia, v.pessoacaio], [{ seg: 1300, pitch: true }, { seg: 400, pitch: false }, null]);
+});
+
 test('quem fecha a página sai do ao vivo', async () => {
   await ev('caio', 'saiu', { segundos: 5 });
   assert.match(await usar(chave, 'quem_esta_ao_vivo'), /\n2 pessoas nas páginas agora/);
