@@ -1,5 +1,5 @@
 // Aviso de venda no celular para o sócio por projeto (14/12/2026, pedido do Thiago): quem tem projetos marcados recebe só
-// as vendas deles. Venda de outro projeto, sem projeto ou de produto que está em dois projetos não chega; o Dono e o sócio
+// as vendas deles, e o Expert também (29/12/2026). Venda de outro projeto, sem projeto ou de produto que está em dois projetos não chega; o Dono e o sócio
 // sem projeto marcado seguem recebendo todas; conta desativada não recebe nada. O envio é de mentira: um arquivo carregado
 // antes do servidor troca o sendNotification do web-push e anota quem receberia.
 const { test, before, after } = require('node:test');
@@ -22,6 +22,7 @@ async function chamar(metodo, c, { token, corpo, texto } = {}) {
   let dados = null; try { dados = await r.json(); } catch (e) {}
   return { status: r.status, dados };
 }
+const entrarComo = async q => (await chamar('POST', '/api/auth/login', { corpo: { email: q + '@tmx.test', senha: 'senha-de-teste-1' } })).dados.token;
 const item = (id, resto) => Object.assign({ id, _updatedAt: Date.now() }, resto);
 const lidos = () => fs.existsSync(enviados) ? fs.readFileSync(enviados, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
 // manda a venda e devolve quem foi avisado (o Dono sempre é: serve de sinal de que o envio terminou)
@@ -58,12 +59,16 @@ before(async () => {
   dono = await entrar('thiago@axcend.com', 'axcend2026');
   const socio = (id, resto) => item(id, Object.assign({ nome: id, email: id + '@tmx.test', senha: 'senha-de-teste-1', cargo: 'Sócio', ativo: true }, resto));
   await chamar('PUT', '/api/store/sl_usuarios', { token: dono, corpo: [socio('concurso', { projetos: ['CONCURSO'] }), socio('renda', { projetos: ['RENDA EXTRA'] }),
-    socio('doisprojetos', { projetos: ['CONCURSO', 'RENDA EXTRA'] }), socio('livre', {}), socio('desligado', {})] });
+    socio('doisprojetos', { projetos: ['CONCURSO', 'RENDA EXTRA'] }), socio('livre', {}), socio('desligado', {}),
+    socio('expert', { cargo: 'Expert', projetos: ['CONCURSO'] }), socio('expertsem', { cargo: 'Expert', projetos: [] }), socio('expertsaiu', { cargo: 'Expert', projetos: ['CONCURSO'] })] });
   const ligar = async (quem, token) => assert.strictEqual((await chamar('POST', '/api/push/inscrever', { token, corpo: { endpoint: 'https://web.push.apple.com/' + quem, keys: { p256dh: 'x', auth: 'y' } } })).status, 200, quem);
   await ligar('dono', dono);
-  for (const q of ['concurso', 'renda', 'doisprojetos', 'livre', 'desligado']) await ligar(q, await entrar(q + '@tmx.test', 'senha-de-teste-1'));
+  for (const q of ['concurso', 'renda', 'doisprojetos', 'livre', 'desligado', 'expert', 'expertsaiu']) await ligar(q, await entrar(q + '@tmx.test', 'senha-de-teste-1'));
   const us = (await chamar('GET', '/api/store', { token: dono })).dados.sl_usuarios.find(u => u.id === 'desligado');
   assert.strictEqual((await chamar('PUT', '/api/store/sl_usuarios', { token: dono, corpo: [Object.assign({}, us, { ativo: false, _updatedAt: Date.now() + 1000 })] })).status, 200);
+  // o projeto foi tirado da Expert depois que ela ligou o aviso: não recebe mais nada
+  const saiu = (await chamar('GET', '/api/store', { token: dono })).dados.sl_usuarios.find(u => u.id === 'expertsaiu');
+  assert.strictEqual((await chamar('PUT', '/api/store/sl_usuarios', { token: dono, corpo: [Object.assign({}, saiu, { projetos: [], _updatedAt: Date.now() + 1000 })] })).status, 200);
   aviso = new URL((await chamar('POST', '/api/integracoes/vendas/gerar-token', { token: dono })).dados.urlWebhook, base).pathname;
 });
 after(async () => {
@@ -73,14 +78,15 @@ after(async () => {
 
 test('cada sócio por projeto só é avisado das vendas dos projetos dele', async (t) => {
   await t.test('produto do CONCURSO', async () => {
-    assert.deepStrictEqual(await vender('V1', 'Apostilai'), ['concurso', 'doisprojetos', 'dono', 'livre']);
+    assert.deepStrictEqual(await vender('V1', 'Apostilai'), ['concurso', 'doisprojetos', 'dono', 'expert', 'livre']);
     assert.match(lidos()[0].corpo.corpo, /697,00/);
+    assert.ok(!/Fulana|exemplo\.com/.test(JSON.stringify(lidos())), 'o aviso não leva o nome nem o e-mail de quem comprou');
   });
   await t.test('produto de outro projeto não chega', async () => {
     assert.deepStrictEqual(await vender('V2', 'Barriga Chapada'), ['dono', 'livre']);
   });
   await t.test('sem produto cadastrado, vale o projeto do funil que vende', async () => {
-    assert.deepStrictEqual(await vender('V3', 'Mapa do Aprovado'), ['concurso', 'doisprojetos', 'dono', 'livre']);
+    assert.deepStrictEqual(await vender('V3', 'Mapa do Aprovado'), ['concurso', 'doisprojetos', 'dono', 'expert', 'livre']);
     assert.deepStrictEqual(await vender('V4', 'Renda em Casa'), ['doisprojetos', 'dono', 'livre', 'renda']);
   });
   await t.test('produto que ninguém conhece não chega', async () => {
@@ -95,4 +101,17 @@ test('cada sócio por projeto só é avisado das vendas dos projetos dele', asyn
     await espera(300);
     assert.deepStrictEqual(await vender('V7', 'Apostilai', { link: { title: 'x', url: 'https://payt.com.br/l?sck=tmx_vabc123def456' } }), ['doisprojetos', 'dono', 'livre', 'renda']);
   });
+});
+
+test('a Expert liga, testa e desliga o próprio aparelho; sem projeto marcado, não liga', async () => {
+  const t = await entrarComo('expert'), sem = await entrarComo('expertsem'), meu = 'https://web.push.apple.com/expert';
+  const e = await chamar('GET', '/api/push/estado', { token: t });
+  assert.strictEqual(e.status, 200);
+  assert.deepStrictEqual(e.dados.meus, [meu], 'só vê o próprio aparelho');
+  assert.strictEqual((await chamar('POST', '/api/push/testar', { token: t, corpo: { endpoint: meu } })).status, 200);
+  assert.strictEqual((await chamar('POST', '/api/push/testar', { token: t, corpo: { endpoint: 'https://web.push.apple.com/dono' } })).status, 404, 'o aparelho de outra pessoa não');
+  assert.strictEqual((await chamar('POST', '/api/push/sair', { token: t, corpo: { endpoint: meu } })).status, 200);
+  assert.deepStrictEqual(await vender('V8', 'Apostilai'), ['concurso', 'doisprojetos', 'dono', 'livre'], 'desligou, não recebe mais');
+  assert.strictEqual((await chamar('GET', '/api/push/estado', { token: sem })).status, 403);
+  assert.strictEqual((await chamar('POST', '/api/push/inscrever', { token: sem, corpo: { endpoint: 'https://web.push.apple.com/sem', keys: { p256dh: 'x', auth: 'y' } } })).status, 403);
 });

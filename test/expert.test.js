@@ -145,7 +145,7 @@ test('todas as outras rotas de leitura são recusadas', async () => {
   const rotas = [...new Set([...codigo.matchAll(/^app\.get\((\[[^\]]+\]|'[^']+')/gm)].flatMap(m => [...m[1].matchAll(/'([^']+)'/g)].map(x => x[1])))].filter(r => r.startsWith('/api/'));
   assert.ok(rotas.length > 120, 'achei as rotas no código: ' + rotas.length);
   // as que abrem sem login (página pública, cadastro, pixel) e as da própria conta: a mesma resposta para qualquer pessoa
-  const semLogin = new Set(), abertas = new Set(Object.values(DELA_ROTAS).map(c => c.split('?')[0]).concat(['/api/store', '/api/updates/:since', '/api/vturb/retencao-por-origem', '/api/vturb/por-campo', '/api/vturb/origem-curvas']));
+  const semLogin = new Set(), abertas = new Set(Object.values(DELA_ROTAS).map(c => c.split('?')[0]).concat(['/api/store', '/api/updates/:since', '/api/push/estado', '/api/vturb/retencao-por-origem', '/api/vturb/por-campo', '/api/vturb/origem-curvas']));
   const propria = ['/api/me/sessoes', '/api/auth/me', '/api/sync/stream', '/api/tenant/branding'];
   const passou = [];
   for (const rota of rotas) {
@@ -164,7 +164,7 @@ test('ela não grava nada', async () => {
   for (const [m, c, corpo] of [['PUT', '/api/store/sl_funis', [item(DELA.funil, { nome: 'mudado', projeto: DELA.projeto, _updatedAt: Date.now() + 9000 })]], ['PUT', '/api/store/cfg', { cotacaoUSD: 1 }], ['PUT', '/api/store/tasks', [item(9, { titulo: 'x' })]],
     ['PUT', '/api/store/sl_usuarios', [item('expert', { cargo: 'Diretoria', projetos: [OUTRO.projeto], _updatedAt: Date.now() + 9000 })]], ['POST', '/api/lixeira/soft-delete', { key: 'sl_funis', itemId: DELA.funil }],
     ['POST', '/api/meta/status', { nivel: 'campanha', id: DELA.camp, status: 'PAUSED' }], ['POST', '/api/meta/orcamento', { nivel: 'campanha', id: DELA.camp, valor: 10 }], ['POST', '/api/projeto/config', { projeto: DELA.projeto }],
-    ['POST', '/api/ia/auditoria', { projeto: DELA.projeto }], ['POST', '/api/push/inscrever', { endpoint: 'https://web.push.apple.com/x', keys: { p256dh: 'x', auth: 'y' } }], ['POST', '/api/tokens/generate', { nome: 'x' }], ['POST', '/api/regras-trafego/auto', { ligada: true }]]) {
+    ['POST', '/api/ia/auditoria', { projeto: DELA.projeto }], ['POST', '/api/tokens/generate', { nome: 'x' }], ['POST', '/api/regras-trafego/auto', { ligada: true }]]) {
     const r = await chamar(m, c, { token: expert, corpo });
     assert.strictEqual(r.status, 403, m + ' ' + c + ' → ' + r.status + ' ' + r.texto.slice(0, 120));
   }

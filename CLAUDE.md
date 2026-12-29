@@ -267,7 +267,8 @@ Stored on `sl_usuarios[].cargo`. Known values: `Diretoria`, `Gestor de Tráfego`
   Vendas e Reembolsos. Precisa de projeto marcado em `sl_usuarios[].projetos` (sem nenhum, não vê nada) e usa o corte do "Sócio por
   projeto" com uma lista própria e mais curta: `_ROTAS_DO_EXPERT` e `_EXPERT_CHAVES` (server.js), `PAGINAS_EXPERT` e `FN_ABAS_DO_EXPERT`
   (app). Não recebe nome, e-mail nem telefone de cliente, nem nome de campanha ou de conjunto; tudo que grava é recusado (a própria conta,
-  sim). Não entra no RH nem recebe aviso de venda ou relatório. Tela nova nasce fechada. `test/expert.test.js`.
+  sim). Não entra no RH nem recebe relatório. O aviso de venda no celular, só do projeto dela, ela liga em Notificações, que para esse cargo
+  só tem esse quadro (29/12/2026). Tela nova nasce fechada. `test/expert.test.js`.
 - `Copy`: Demandas, Criativos, Rituais, Arquivos por projeto e Projetos.
 - `Editor`: Demandas, Criativos, Arquivos por projeto, e Rituais só se estiver em algum ritual.
 - Todos: Dashboard, Chat, Ad Library e Notificações. Rituais de quem não é gestor mostram só aqueles em que a pessoa participa.
@@ -280,7 +281,7 @@ Stored on `sl_usuarios[].cargo`. Known values: `Diretoria`, `Gestor de Tráfego`
 - Chave nova do store também nasce fechada: entre em `_LIMITE_POR_ITEM` (tem dono) ou `_LIMITE_GERAIS` (sem projeto). `projetos` é campo protegido em `PUT /api/store/sl_usuarios`.
 - Financeiro: só `GET /api/fin/resultado`, cortado no fim da rota, e a tela mostra só o DRE. Gestão: Programação, Riscos e Planejamento (`GESTAO_SOCIO_POR_PROJETO`).
 - Fora para essa pessoa: agente do WhatsApp e relatórios, porque falam da empresa toda. `test/socio-projeto.test.js`.
-- Aviso de venda no celular (14/12/2026): só das vendas dos projetos dela (`_projetosDaVenda`: funil, senão o produto). Venda sem projeto ou de produto que está em dois projetos não avisa. `test/aviso-venda-projeto.test.js`.
+- Aviso de venda no celular (14/12/2026; vale também para o Expert): só das vendas dos projetos dela (`_projetosDaVenda`: funil, senão o produto). Venda sem projeto ou de produto que está em dois projetos não avisa. `test/aviso-venda-projeto.test.js`.
 
 ### Auditoria IA (botão na Análise de tráfego, 08/11/2026)
 

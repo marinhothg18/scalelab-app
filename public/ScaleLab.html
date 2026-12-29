@@ -1750,7 +1750,7 @@ body { background:radial-gradient(900px 500px at 12% -8%,rgba(14,159,53,.20),tra
 .fn-btn:disabled{opacity:.45;cursor:not-allowed;filter:saturate(.4)}
 /* Expert (29/12/2026): só vê. O corte dos dados é no servidor (_ROTAS_DO_EXPERT); aqui some o que ele não pode usar. */
 .eh-expert .nav .nav-item:not(#nav-adsmetrics):not(#nav-funis),.eh-expert .nav-group:not([data-group="inteligencia"]),
-.eh-expert #nav-notif,.eh-expert #nav-lixeira,.eh-expert .nav-item-cfg,.eh-expert #nav-suporte,.eh-expert #nav-ajuda,.eh-expert #nav-tour,
+.eh-expert #nav-lixeira,.eh-expert .nav-item-cfg,.eh-expert #nav-suporte,.eh-expert #nav-ajuda,.eh-expert #nav-tour,
 .eh-expert #mbn-dashboard,.eh-expert #mbn-task,.eh-expert #mbn-chat,.eh-expert #mbn-criativos,.eh-expert #page-dashboard,
 .eh-expert .ads-fonte,.eh-expert #ads-auditoria-ia-btn,.eh-expert .ads-tab:not([onclick*="'ofertas'"]),.eh-expert .ads-moeda,.eh-expert [onclick^="mgAbrirForm"],
 .eh-expert #fn-barra [onclick^="fnNovoFunil"],.eh-expert #fn-barra [onclick^="fnExcluirFunil"],
@@ -7856,7 +7856,7 @@ body.light-mode #spy-previa{--sp-roxo:#7C3AED;--sp-verde:#16A34A}
             <option>Spy</option>
             <option value="Expert">Expert (só vê os resultados do projeto dela)</option>
           </select>
-          <div id="u-expert-nota" style="display:none;font-size:11.5px;color:var(--text2);margin-top:6px;line-height:1.5;">Vê Análise de tráfego (só o Resumo) e, no projeto, Resultado, Mapa, Análise de VSL, Vendas e Reembolsos. Não vê nome, e-mail nem telefone de cliente, não baixa lista e não muda nada.</div>
+          <div id="u-expert-nota" style="display:none;font-size:11.5px;color:var(--text2);margin-top:6px;line-height:1.5;">Vê Análise de tráfego (só o Resumo) e, no projeto, Resultado, Mapa, Análise de VSL, Vendas e Reembolsos. Não vê nome, e-mail nem telefone de cliente, não baixa lista e não muda nada. O aviso de venda do projeto cada pessoa liga no próprio celular, em Notificações.</div>
         </div>
         <div class="fg form-full" id="u-projetos-box" style="display:none;">
           <label class="fl">Projetos que esta pessoa vê</label>
@@ -9348,7 +9348,7 @@ function _podeMexerNaMeta(u){ u = u || currentUser; return !!(u && (u.cargo === 
 function _socioPorProjeto(u){ u = u || currentUser; return !!(u && u.cargo === 'Sócio' && Array.isArray(u.projetos) && u.projetos.length); }
 var PAGINAS_SOCIO_POR_PROJETO = ['dashboard','task','criativos','rituais','arquivos','metricas','adsmetrics','funis','gestao','financeiro','chat','adlibrary','iacopy','educacional','notificacoes'];
 var GESTAO_SOCIO_POR_PROJETO = ['prog_demanda','risco','plan_semanal'];
-var PAGINAS_EXPERT = ['adsmetrics','funis','vsl'];
+var PAGINAS_EXPERT = ['adsmetrics','funis','vsl','notificacoes'];   // em Notificações, só o aviso de venda do celular
 function _ehExpert(u){ u = u || currentUser; return !!(u && u.cargo === 'Expert'); }
 // o Expert só olha: nada do que a tela faz sozinha (semear funil, arrumar projeto, guardar cotação) é gravado
 function _soOlha(){ try{ return _ehExpert(); }catch(e){ return false; } }
@@ -27027,6 +27027,14 @@ function renderNotificacoes(){
   var todas = getNotifs();
   var minhas = myId ? todas.filter(function(n){ return n.destId===myId; }) : [];
 
+  // o Expert não tem a caixa de avisos da equipe: só liga o aviso de venda do celular
+  if(_ehExpert()){
+    el.innerHTML = '<div style="max-width:760px;"><div style="font-size:24px;font-weight:800;margin-bottom:20px;">🔔 Notificações</div><div id="push-cartao"></div></div>';
+    pushPintar();
+    if(!pushEst) pushCarregar();
+    return;
+  }
+
   var h = '<div style="max-width:760px;">';
   h += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">';
   h += '<div><div style="font-size:24px;font-weight:800;">🔔 Notificações</div><div style="font-size:13px;color:var(--text2);margin-top:4px;">'+minhas.length+' notificação(ões)</div></div>';
@@ -27061,9 +27069,9 @@ function renderNotificacoes(){
 }
 
 // ── AVISO DE VENDA NO CELULAR ────────────────────────────────────
-// Cada aparelho liga o seu. Só Diretoria e sócios: o aviso mostra o valor da venda.
+// Cada aparelho liga o seu. Só Diretoria, sócios e Expert (29/12/2026, só do projeto dela): o aviso mostra o valor da venda.
 var pushEst = null, pushOcupado = false;
-function _pushPode(){ return !!(currentUser && (currentUser.cargo === 'Diretoria' || currentUser.cargo === 'Sócio')); }
+function _pushPode(){ return !!(currentUser && (currentUser.cargo === 'Diretoria' || currentUser.cargo === 'Sócio' || _ehExpert())); }
 function _pushSuporta(){ return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
 // no iPhone o Safari não recebe: só o app aberto pelo ícone da Tela de Início
 function _pushIphoneNoSafari(){
@@ -27087,7 +27095,7 @@ function pushPintar(){
     '<button class="btn btn-ghost" style="font-size:12.5px;padding:7px 12px;"'+(pushOcupado?' disabled':'')+' onclick="pushDesligar()">Desligar</button></div>';
   else corpo = '<button class="btn btn-primary" style="font-size:13px;padding:9px 14px;"'+(pushOcupado?' disabled':'')+' onclick="pushLigar()">'+(pushOcupado?'Ligando…':'Ligar neste aparelho')+'</button>';
   el.innerHTML = '<div style="background:var(--bg2);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:14px;display:flex;flex-direction:column;gap:10px;">'+
-    '<div><div style="font-size:14px;font-weight:700;">Aviso de venda no celular</div><div style="font-size:12.5px;color:var(--text2);margin-top:2px;">Cada venda aprovada'+(_socioPorProjeto() ? ' dos seus projetos' : '')+' chega como notificação: "Venda aprovada! Valor: R$ 697,00".</div></div>'+corpo+'</div>';
+    '<div><div style="font-size:14px;font-weight:700;">Aviso de venda no celular</div><div style="font-size:12.5px;color:var(--text2);margin-top:2px;">Cada venda aprovada'+(_socioPorProjeto() || _ehExpert() ? ' dos seus projetos' : '')+' chega como notificação: "Venda aprovada! Valor: R$ 697,00".</div></div>'+corpo+'</div>';
 }
 async function pushCarregar(){
   try{

@@ -11157,6 +11157,8 @@ const _ROTAS_DO_EXPERT = [
   /^\/api\/vturb\/(painel|retencao|retencao-por-origem|por-campo|origem|origem-curvas)$/
 ];
 function _expertPassa(req) {
+  // o aviso de venda no celular (29/12/2026, pedido do Thiago): ligar, testar e desligar o próprio aparelho
+  if (/^\/api\/push\/(estado|inscrever|sair|testar)$/.test(req.path)) return _projetosDoLimite(req.user).length > 0;
   if (req.method !== 'GET') return false;
   if (/^\/api\/(store|updates\/\d+)$/.test(req.path)) return true;
   // a VSL separada por campanha ou por conjunto traria os nomes que o Expert não vê; por anúncio, posição e fonte, pode
@@ -11206,7 +11208,7 @@ function authUsuario(req, res, next) {
 // do A/B, custos e produtos do funil): Diretoria, Sócio e Gestor de Projeto (18/12/2026, no app
 // é o _ehGestor). Administração (integrações, backup, usuários, auditoria) continua só no authDiretoria.
 const CARGOS_NEGOCIO = new Set(['Diretoria', 'Sócio', 'Gestor de Projeto']);
-const CARGOS_AVISO_VENDA = new Set(['Diretoria', 'Sócio']);   // o aviso de venda no celular
+const CARGOS_AVISO_VENDA = new Set(['Diretoria', 'Sócio', 'Expert']);   // o aviso de venda no celular (Expert: 29/12/2026, só do projeto dela)
 function authNegocio(req, res, next) {
   authUsuario(req, res, () => {
     // o Expert só chega aqui nas rotas de _ROTAS_DO_EXPERT: o authUsuario já barrou o resto
