@@ -101,7 +101,7 @@ function _atualizarCacheTenants() {
   const agora = Date.now();
   if ((agora - _tenantCache.ts) < _TENANT_CACHE_TTL_MS) return;
   try {
-    const db = readDB();
+    const db = lerDB();
     const tenants = db.store['sl_saas_tenants'] || [];
     const byHost = new Map();
     const bySlug = new Map();
@@ -230,8 +230,8 @@ function _isSuperAdmin(req) {
   const token = authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
   if (!token) return false;
   try {
-    const db = readDB();
-    const sess = validarSessao(db, token, req.tenantId || TENANT_DEFAULT_ID);
+    const db = lerDB();
+    const sess = _acharSessao(db, token, req.tenantId || TENANT_DEFAULT_ID);
     if (!sess) return false;
     const user = _usuarioDaSessao(db, sess);
     if (!user || user.cargo !== 'Diretoria') return false;
@@ -857,7 +857,7 @@ let _hostsDeLink = { em: 0, lista: new Set(['ir.kalebeaprovado.online']) };
 function _ehHostDeLink(host) {
   if (Date.now() - _hostsDeLink.em > 60 * 1000) {
     const lista = new Set(['ir.kalebeaprovado.online']);
-    try { (readDB().store[KEY_DOMINIOS] || []).forEach(x => { const d = _dominioLimpo(x && x.dominio); if (d) lista.add(d); }); } catch (e) {}
+    try { (lerDB().store[KEY_DOMINIOS] || []).forEach(x => { const d = _dominioLimpo(x && x.dominio); if (d) lista.add(d); }); } catch (e) {}
     HOSTS_SITE.forEach(h => lista.delete(h));
     _hostsDeLink = { em: Date.now(), lista };
   }
@@ -1138,6 +1138,33 @@ function readDB() {
   }
 }
 
+// ── LEITURA COMPARTILHADA (31/12/2026) ──
+// readDB() lê e interpreta o arquivo inteiro toda vez. Abrir o Resultado de um projeto fazia isso umas 150 vezes
+// seguidas e o servidor parava por até 28 s: a tela dava "Load failed" e o pixel e os links dos anúncios esperavam junto.
+// lerDB() guarda a última leitura e só refaz quando o arquivo muda. É SÓ PRA LER: o objeto é o mesmo pra todo mundo,
+// então quem for mudar qualquer coisa usa readDB(). O writeDB recusa gravar esta cópia.
+let _dbLido = null;   // { marca, db, texto }
+const _dbsSoLer = new WeakSet();   // toda cópia que saiu do lerDB(), mesmo a que já foi trocada por uma mais nova
+function lerDB() {
+  let marca;
+  try { const s = fs.statSync(DB_FILE, { bigint: true }); marca = s.ino + ':' + s.mtimeNs + ':' + s.size; }
+  catch (e) { return readDB(); }
+  if (_dbLido && _dbLido.marca === marca) return _dbLido.db;
+  _dbLidoSoltar();
+  const db = readDB();
+  _dbsSoLer.add(db);
+  _dbLido = { marca, db, texto: process.env.TMX_CONFERIR_LEITURA ? JSON.stringify(db) : '' };
+  return db;
+}
+// Nos testes (TMX_CONFERIR_LEITURA=1) confere se ninguém mexeu na cópia compartilhada
+function _dbLidoSoltar() {
+  if (_dbLido && _dbLido.texto && JSON.stringify(_dbLido.db) !== _dbLido.texto) {
+    const era = JSON.parse(_dbLido.texto), ve = (a, b) => [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])].filter(k => JSON.stringify((a || {})[k]) !== JSON.stringify((b || {})[k]));
+    console.error('[DB] LEITURA COMPARTILHADA MEXIDA em ' + ve(era, _dbLido.db).concat(ve(era.store, _dbLido.db.store)).join(', '));
+  }
+  _dbLido = null;
+}
+
 // ── ESPAÇO EM DISCO ──────────────────────────────────────────
 // O volume do Railway encheu e derrubou a aplicação: writeDB falhava no boot
 // (ENOSPC), o processo morria e o Railway reiniciava — em loop, site fora do ar.
@@ -1174,6 +1201,7 @@ function _liberarEspacoSeNecessario(minMB) {
 }
 
 function writeDB(db) {
+  if (_dbsSoLer.has(db)) throw new Error('lerDB() é só pra ler. Pra gravar, leia com readDB().');
   // Gravação ATÔMICA: escreve num temporário e só então troca o arquivo de lugar.
   // Antes era writeFileSync direto no db.json — isso ZERA o arquivo antes de
   // escrever, e quem lesse nesse intervalo (o backup de hora em hora, outro
@@ -1192,6 +1220,7 @@ function writeDB(db) {
     fs.writeFileSync(tmp, dados);
   }
   fs.renameSync(tmp, DB_FILE);
+  _dbLidoSoltar();
   // e-mails da equipe mudaram: atualiza quem é de qual empresa (login pela portaria)
   try { _contasMudaram(db); } catch (e) {}
 }
@@ -1413,7 +1442,8 @@ function criarSessao(db, userId) {
 // dessa empresa. Uma conta do cadastro público (Diretoria da empresa nova) entrava em
 // app.centraltmx.com e via os dados da TMX como Diretoria. Quem recebe a requisição passa
 // req.tenantId; authUsuario e authDiretoria fazem a mesma checagem por conta própria.
-function validarSessao(db, token, tenantId) {
+// _acharSessao só acha e confere, sem carimbar o uso: é a que vale com a leitura compartilhada (lerDB).
+function _acharSessao(db, token, tenantId) {
   if (!token) return null;
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
   const sess = _getSessions(db).find(s => s.tokenHash === tokenHash);
@@ -1424,8 +1454,11 @@ function validarSessao(db, token, tenantId) {
   }
   // Verifica TTL (e o prazo da sessão de suporte)
   if (_sessaoVencida(sess)) return null;
-  // Atualiza lastActivity
-  sess.lastActivity = Date.now();
+  return sess;
+}
+function validarSessao(db, token, tenantId) {
+  const sess = _acharSessao(db, token, tenantId);
+  if (sess) sess.lastActivity = Date.now();
   return sess;
 }
 function invalidarSessao(db, token) {
@@ -2998,7 +3031,7 @@ const MODULOS_PERMISSAO = [
 // GET /api/permissoes/roles — lista roles do tenant atual
 app.get('/api/permissoes/roles', authUsuario, (req, res) => {
   try {
-    const db = readDB();
+    const db = lerDB();
     const tenantId = req.tenantId || TENANT_DEFAULT_ID;
     const roles = (db.store['sl_permissoes_roles'] || []).filter(r => getItemTenant(r) === tenantId);
     res.json({ ok: true, roles, modulos: MODULOS_PERMISSAO });
@@ -3354,10 +3387,13 @@ function _avisoStatusCru(bruto) {
 const VENDAS_RETENCAO_DIAS = 365;
 
 function _metaCfg(db) {
-  const c = (db || readDB()).store[KEY_META];
+  let c = (db || readDB()).store[KEY_META];
   if (!c || typeof c !== 'object') return null;
   // conexão de antes dos vários perfis: vira um perfil só na leitura e fica assim na próxima gravação
-  if (!Array.isArray(c.perfis) && c.accessToken && c.tipo === 'sistema') { c.perfis = [_metaPerfilDaConexaoAntiga(c)]; _metaEspelhar(c); }
+  if (!Array.isArray(c.perfis) && c.accessToken && c.tipo === 'sistema') {
+    if (_dbsSoLer.has(db)) c = Object.assign({}, c);   // a leitura compartilhada não se mexe
+    c.perfis = [_metaPerfilDaConexaoAntiga(c)]; _metaEspelhar(c);
+  }
   return c;
 }
 // act_123 e 123 são aceitos; a Graph API exige o prefixo act_
@@ -5730,7 +5766,7 @@ app.get('/api/metricas/utmify/projetos', authUsuario, async (req, res) => {
   // a lista guardada é de todos os projetos: quem tem projeto marcado recebe só os seus
   const soOsMeus = s => {
     if (!_projetosDoLimite(req.user)) return s;
-    const e = _escopoDe(readDB(), req.user);
+    const e = _escopoDe(lerDB(), req.user);
     return Object.assign({}, s, { projetos: s.projetos.filter(p => e.dashs.has(String(p.id))) });
   };
   const pronto = _vivoGet('projetos', 10 * 60 * 1000);
@@ -5806,7 +5842,7 @@ function _niveisComTmx(vivo, de, ate, projeto, opc) {
   let conjuntos = copia(vivo.conjuntos), anuncios = copia(vivo.anuncios), fonteReceita = 'utmify', semAnuncio = {};
   if (_pessoas()) {
     try {
-      const db = readDB();
+      const db = lerDB();
       let nomeProj = String(opc.nomeProj || '');
       if (projeto && !nomeProj) { const dP = ((_utmifyMcpCfg(db) || {}).dashboards || []).find(x => String(x.id) === projeto); nomeProj = dP ? String(dP.nome || '').trim() : ''; }
       const doProjeto = _pedidoDoProjetoResumoFn(db, nomeProj);
@@ -6026,7 +6062,7 @@ function _metaDoProjetoFn(db, projeto) {
 // Dashboard, Canais, Assinaturas, cliques do funil, o gasto das campanhas dos Resultados (camp_dia), Auditoria IA,
 // Análise de VSL e as ferramentas do Claude. Sem a Meta, continua a Utmify. A Análise de tráfego mantém o seletor.
 function _gastoPelaMeta() {
-  const c = _metaCfg();
+  const c = _metaCfg(lerDB());
   return !!(c && c.accessToken && c.tipo === 'sistema' && _metaTemDados());
 }
 // o projeto pedido (id do dashboard da Utmify ou o nome) vira o de Projetos › Integrações, que usa o mesmo nome
@@ -6050,7 +6086,7 @@ function _nomeDoProjeto(db, x) {
 // o panorama (o que a Utmify chamava de resumo) do período, de onde estiver o gasto
 async function _panoramaFonte(de, ate, projetoId, filtros, u) {
   if (!_gastoPelaMeta()) return _utmifyPanorama(de, ate, projetoId, filtros);
-  const db = readDB(), hoje = _diaBR(Date.now());
+  const db = lerDB(), hoje = _diaBR(Date.now());
   return _metaPanorama(db, de || hoje, ate || hoje, _metaProjOuNada(db, projetoId), filtros, u);
 }
 function _metaPanorama(db, de, ate, projeto, filtros, u) {
@@ -6194,7 +6230,7 @@ function _metaEventosHoje(db, projeto) {
   return vendas.concat(_metaChecksHoje(db, projeto)).sort((a, b) => (a.momento < b.momento ? 1 : a.momento > b.momento ? -1 : 0)).slice(0, 60);
 }
 app.get('/api/metricas/meta/projetos', authUsuario, (req, res) => {
-  try { res.json({ ok: true, projetos: _metaProjetosDaFonte(readDB(), req.user).map(p => ({ id: p, nome: p })) }); }
+  try { res.json({ ok: true, projetos: _metaProjetosDaFonte(lerDB(), req.user).map(p => ({ id: p, nome: p })) }); }
   catch (e) { res.status(500).json({ error: e.message }); }
 });
 function _metaRotaPeriodo(req, res) {
@@ -6206,14 +6242,14 @@ function _metaRotaPeriodo(req, res) {
 app.get('/api/metricas/meta/painel', authUsuario, (req, res) => {
   const p = _metaRotaPeriodo(req, res); if (!p) return;
   try {
-    const db = readDB(), mc = _metaCfg(db) || {}, painel = _metaPainel(db, p.de, p.ate, p.projeto);
+    const db = lerDB(), mc = _metaCfg(db) || {}, painel = _metaPainel(db, p.de, p.ate, p.projeto);
     if (_ehExpert(req.user)) painel.porCampanha = [];   // o Expert vê o projeto, não campanha por campanha
     res.json(Object.assign({ ok: true, conectada: !!mc.accessToken, contas: (mc.contas || []).length }, painel));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.get('/api/metricas/meta/niveis', authUsuario, (req, res) => {
   const p = _metaRotaPeriodo(req, res); if (!p) return;
-  try { res.json(Object.assign({ ok: true }, _metaNiveis(readDB(), p.de, p.ate, p.projeto))); }
+  try { res.json(Object.assign({ ok: true }, _metaNiveis(lerDB(), p.de, p.ate, p.projeto))); }
   catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -6221,7 +6257,7 @@ const _metaFiltrosDe = q => ({ conta: String(q.conta || '').slice(0, 40), plataf
 app.get('/api/metricas/meta/panorama', authUsuario, (req, res) => {
   const p = _metaRotaPeriodo(req, res); if (!p) return;
   try {
-    const db = readDB(), fil = _metaFiltrosDe(req.query);
+    const db = lerDB(), fil = _metaFiltrosDe(req.query);
     const pano = _panoramaComTmx(_metaPanorama(db, p.de, p.ate, p.projeto, fil, req.user), p.de, p.ate, '', fil, { nomeProj: p.projeto, meta: true });
     res.json(_ehExpert(req.user) ? Object.assign({}, pano, { porUtm: [] }) : pano);
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -6230,7 +6266,7 @@ app.get('/api/metricas/meta/panorama', authUsuario, (req, res) => {
 app.get('/api/metricas/meta/filtros', authUsuario, (req, res) => {
   try {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
-    const db = readDB(), projeto = String(req.query.projeto || '').slice(0, 80), cfg = _projMetaCfg(db), nomes = _contaNomes();
+    const db = lerDB(), projeto = String(req.query.projeto || '').slice(0, 80), cfg = _projMetaCfg(db), nomes = _contaNomes();
     const ps = projeto ? [projeto] : _metaProjetosDaFonte(db, req.user);
     let ids = [...new Set(ps.flatMap(x => (cfg[x] && cfg[x].contas) || []).map(String))];
     // sem conta escolhida em lugar nenhum, as que gastaram no mês; quem tem limite não vê as contas da empresa
@@ -6246,7 +6282,7 @@ app.get('/api/metricas/meta/filtros', authUsuario, (req, res) => {
 });
 app.get('/api/metricas/meta/anuncios', authUsuario, (req, res) => {
   const p = _metaRotaPeriodo(req, res); if (!p) return;
-  try { res.json(_anunciosComTmx(_metaAnuncios(readDB(), p.de, p.ate, p.projeto), p.de, p.ate, '', { nomeProj: p.projeto, meta: true })); }
+  try { res.json(_anunciosComTmx(_metaAnuncios(lerDB(), p.de, p.ate, p.projeto), p.de, p.ate, '', { nomeProj: p.projeto, meta: true })); }
   catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.get('/api/metricas/meta/anuncio', authUsuario, (req, res) => {
@@ -6273,7 +6309,7 @@ app.get('/api/metricas/fonte', authUsuario, (req, res) => { res.json({ ok: true,
 app.get('/api/metricas/meta/cobertura-utm', authUsuario, (req, res) => {
   const p = _metaRotaPeriodo(req, res); if (!p) return;
   try {
-    const db = readDB(), pj = _metaProjOuNada(db, p.projeto), doProj = _metaDoProjetoFn(db, pj), nomeConta = _contaNomes(), per = _periodoMs(p.de, p.ate);
+    const db = lerDB(), pj = _metaProjOuNada(db, p.projeto), doProj = _metaDoProjetoFn(db, pj), nomeConta = _contaNomes(), per = _periodoMs(p.de, p.ate);
     const ids = new Set(), nomes = new Set();
     _q("SELECT DISTINCT cont FROM sessoes WHERE inicio BETWEEN ? AND ? AND cont IS NOT NULL AND cont<>''").all(per.ini, per.fim).forEach(x => {
       const id = _idDaCampUtm(x.cont); if (id) ids.add(id);
@@ -6297,7 +6333,7 @@ app.get('/api/metricas/meta/cobertura-utm', authUsuario, (req, res) => {
 app.get('/api/metricas/meta/tempo-real', authUsuario, (req, res) => {
   try {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
-    const db = readDB(), projeto = String(req.query.projeto || '').slice(0, 80), hoje = _diaBR(Date.now());
+    const db = lerDB(), projeto = String(req.query.projeto || '').slice(0, 80), hoje = _diaBR(Date.now());
     // os ICs de cima: os da Meta ou, sem nenhum, os do pixel da SCALROI (o _metaPanorama já decide)
     const pano = _panoramaComTmx(_metaPanorama(db, hoje, hoje, projeto, {}, req.user), hoje, hoje, '', {}, { nomeProj: projeto, meta: true });
     res.json(Object.assign({ eventos: _metaEventosHoje(db, projeto) }, pano));
@@ -6460,7 +6496,7 @@ function _adsGuardar(de, ate, projeto, saida) {
 
 function _adsLer(de, ate, projeto) {
   try {
-    const h = readDB().store[KEY_ADS_HIST];
+    const h = lerDB().store[KEY_ADS_HIST];
     if (!h || typeof h !== 'object') return null;
     // remonta o periodo somando os dias que existirem
     const dias = [];
@@ -6980,7 +7016,7 @@ function _projetoDoPainel(db, projetoId, opc) {
 function _anunciosComTmx(saida, de, ate, projetoId, opc) {
   if (!saida || !Array.isArray(saida.anuncios) || !_pessoas()) return saida;
   try {
-    const db = readDB(), pj = _projetoDoPainel(db, projetoId, opc);
+    const db = lerDB(), pj = _projetoDoPainel(db, projetoId, opc);
     if (!pj.ok) return saida;
     const nomeDash = pj.nome ? { nome: pj.nome } : null;
     const doProjeto = nomeDash ? _pedidoDoProjetoFn(db, pj.nome) : null;
@@ -7082,7 +7118,7 @@ function _visitasDoPeriodo(de, ate) {
 function _panoramaComTmx(pano, de, ate, projetoId, filtros, opc) {
   if (!pano || !pano.kpis || !_pessoas()) return pano;
   try {
-    const db = readDB(), fil = filtros || {};
+    const db = lerDB(), fil = filtros || {};
     const hoje = _diaBR(Date.now()), ini = de || hoje, fim = ate || hoje;
     const pj = _projetoDoPainel(db, projetoId, opc);
     if (!pj.ok) return pano;
@@ -7242,7 +7278,7 @@ app.get('/api/metricas/utmify/filtros', authUsuario, async (req, res) => {
 // vez: mandar a lista inteira deixaria um navegador velho apagar a marca de outro.
 const KEY_CAMP_MARCAS = 'sl_camp_marcas';
 app.get('/api/metricas/campanhas/marcas', authUsuario, (req, res) => {
-  const m = readDB().store[KEY_CAMP_MARCAS];
+  const m = lerDB().store[KEY_CAMP_MARCAS];
   res.json({ ok: true, marcas: m && typeof m === 'object' && !Array.isArray(m) ? m : {} });
 });
 app.post('/api/metricas/campanhas/marca', authUsuario, (req, res) => {
@@ -7440,7 +7476,7 @@ app.get('/api/funil/cliques', authUsuario, async (req, res) => {
     let pano, mapa = {}, erros = [];
     if (_gastoPelaMeta()) {
       // pela Meta: as campanhas do período juntas pelo nome, como a Utmify fazia
-      const db = readDB(), pj = _metaProjOuNada(db, projeto), doProj = _metaDoProjetoFn(db, pj);
+      const db = lerDB(), pj = _metaProjOuNada(db, projeto), doProj = _metaDoProjetoFn(db, pj);
       pano = _metaPanorama(db, de, ate, pj, {}, req.user);
       _q('SELECT conta, id, nome, gasto, link_cliques FROM meta_camp_dia WHERE dia BETWEEN ? AND ?').all(de, ate).forEach(c => {
         if (!doProj(c.conta, c.id, c.nome)) return;
@@ -7561,7 +7597,7 @@ app.get('/api/metricas/consolidado', authUsuario, (req, res) => {
     const de  = String(req.query.de  || '').slice(0,10);
     const ate = String(req.query.ate || '').slice(0,10);
     if (req.query.olhando === '1' && ate >= _diaBR(Date.now())) _utmifyOlhandoEm = Date.now();
-    const db = readDB();
+    const db = lerDB();
     let linhas = Array.isArray(db.store[KEY_METRICAS]) ? db.store[KEY_METRICAS] : [];
     if (de)  linhas = linhas.filter(l => l.data >= de);
     if (ate) linhas = linhas.filter(l => l.data <= ate);
@@ -7776,7 +7812,7 @@ async function _rotaCampanha(req, res, pelaMeta) {
       if (!id) return res.status(400).json({ error: 'Esta campanha veio sem o id da Meta.' });
       return res.json(_campanhaHoras(id, String(req.query.dia || ''), dir));
     }
-    const db = readDB();
+    const db = lerDB();
     const dias7 = []; for (let i = 6; i >= 0; i--) dias7.push(_diaBR(per.fim - i * 86400000));
     const todas = pelaMeta ? [] : (Array.isArray(db.store[KEY_METRICAS]) ? db.store[KEY_METRICAS] : [])
       .filter(l => l.fonte === 'utmify' && l.nivel !== 'conta' && (id ? String(l.campanhaId) === id : String(l.campanha) === nome));
@@ -7970,7 +8006,7 @@ app.get('/api/metricas/tmx-campanhas', authUsuario, (req, res) => {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
     const de = String(req.query.de || '').slice(0, 10), ate = String(req.query.ate || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate)) return res.status(400).json({ error: 'Informe o período.' });
-    const db = readDB(), projeto = String(req.query.projeto || '').slice(0, 80);
+    const db = lerDB(), projeto = String(req.query.projeto || '').slice(0, 80);
     // fonte Meta: o projeto vem pelo nome (Projetos › Integrações) e a campanha é reconhecida também pelos ids que só a Meta tem
     const t = req.query.fonte === 'meta' ? _tmxPorCampanha(db, de, ate, '', _ehDir(req), { nomeProj: projeto, nomes: _metaNomesCamp() })
                                          : _tmxPorCampanha(db, de, ate, projeto.slice(0, 40), _ehDir(req));
@@ -8974,7 +9010,7 @@ const BRANDING_DEFAULT = {
 
 app.get('/api/tenant/branding', (req, res) => {
   try {
-    const db = readDB();
+    const db = lerDB();
     const tenants = db.store['sl_saas_tenants'] || [];
     const t = tenants.find(x => x && x.id === req.tenantId);
     const branding = Object.assign({}, (t && t.branding) ? t.branding : {});
@@ -9038,7 +9074,7 @@ app.put('/api/tenant/branding', (req, res) => {
 });
 
 app.get('/api/store', authUsuario, (req, res) => {
-  const db = readDB();
+  const db = lerDB();
   // Multi-tenancy: filtra o store pelo tenant da request.
   // Super-admin com ?_super=1 vê tudo (pro painel SaaS poder consultar
   // dados de qualquer tenant quando precisar).
@@ -9053,7 +9089,7 @@ app.get('/api/store', authUsuario, (req, res) => {
 
 app.get('/api/updates/:since', authUsuario, (req, res) => {
   const since = parseInt(req.params.since) || 0;
-  const db = readDB();
+  const db = lerDB();
   const bypass = req.query._super === '1' && _isSuperAdmin(req);
   const isInterno = req.tenantId === TENANT_INTERNO_ID;
   const data = {};
@@ -10091,7 +10127,7 @@ async function _audVslsDoProjeto(cfg, ads, nomeProj, de, ate, faltou) {
   const ativas = await _vturbAtivas7d(cfg);
   const { lista } = await _mcpVsls(cfg);
   const dados = id => lista.find(p => String(p.id) === String(id)) || {};
-  const salvas = readDB().store.sl_vsl_projetos;
+  const salvas = lerDB().store.sl_vsl_projetos;
   const mapa = (salvas && typeof salvas === 'object' && !Array.isArray(salvas)) ? salvas : {};
   const alvo = _nrm(nomeProj), idsAds = new Set();
   Object.values(ads).forEach(a => a.ids.forEach(i => idsAds.add(i)));
@@ -10779,8 +10815,8 @@ function _broadcastSync(key, originator) {
 app.get('/api/sync/stream', (req, res) => {
   const token = req.query.token;
   if (!token) return res.status(401).end();
-  const db = readDB();
-  const sess = validarSessao(db, String(token), req.tenantId || TENANT_DEFAULT_ID);
+  const db = lerDB();
+  const sess = _acharSessao(db, String(token), req.tenantId || TENANT_DEFAULT_ID);
   if (!sess) return res.status(401).end();
 
   res.setHeader('Content-Type', 'text/event-stream');
@@ -11213,7 +11249,7 @@ function _limitadoPassa(req, db) {
 }
 
 function authUsuario(req, res, next) {
-  const db = readDB();
+  const db = lerDB();
 
   // 1) Bearer token (preferido)
   const authHeader = req.headers.authorization || '';
@@ -11274,13 +11310,13 @@ function authFinDoProjeto(req, res, next) {
 }
 
 function authDiretoria(req, res, next) {
-  const db = readDB();
+  const db = lerDB();
 
   // 1) Bearer token (preferido)
   const authHeader = req.headers.authorization || '';
   if (authHeader.startsWith('Bearer ')) {
     const token = authHeader.split(' ')[1];
-    const sess = validarSessao(db, token, req.tenantId || TENANT_DEFAULT_ID);
+    const sess = _acharSessao(db, token, req.tenantId || TENANT_DEFAULT_ID);
     if (sess) {
       const user = _usuarioDaSessao(db, sess);
       if (user && getItemTenant(user) !== (req.tenantId || TENANT_DEFAULT_ID)) return res.status(401).json({ error: 'Sessão de outra empresa. Faça login de novo.' });
@@ -12793,6 +12829,7 @@ function _gravarDbTexto(txt) {
     fs.writeFileSync(tmp, txt);
   }
   fs.renameSync(tmp, DB_FILE);
+  _dbLidoSoltar();
 }
 
 // Grava snapshot e aplica retenção
@@ -14678,7 +14715,7 @@ app.get('/api/vturb/players', authUsuario, async (req, res) => {
   try {
     const cfg = _vturbExige();
     const players = await _vturbPlayers(cfg.token);
-    if (_projetosDoLimite(req.user)) { const e = _escopoDe(readDB(), req.user); return res.json({ ok: true, players: players.filter(p => e.players.has(String(p.id))) }); }
+    if (_projetosDoLimite(req.user)) { const e = _escopoDe(lerDB(), req.user); return res.json({ ok: true, players: players.filter(p => e.players.has(String(p.id))) }); }
     res.json({ ok: true, players });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -14913,13 +14950,13 @@ app.get('/api/vturb/painel', authUsuario, async (req, res) => {
     const cfg = _vturbExige();
     const per = _vturbPeriodo(req);
     // servidor recém-ligado, sem a lista de vídeos: lê antes de dizer quais são os da pessoa com limite de projeto
-    if (_projetosDoLimite(req.user) && !_vtListaMem.lista && !_listaSe((readDB().store[KEY_VTURB] || {}).players).length) {
+    if (_projetosDoLimite(req.user) && !_vtListaMem.lista && !_listaSe((lerDB().store[KEY_VTURB] || {}).players).length) {
       await _vturbListaFresca(cfg);
-      req.query.players = [..._escopoDe(readDB(), req.user).players].join(',') || 'nenhuma';
+      req.query.players = [..._escopoDe(lerDB(), req.user).players].join(',') || 'nenhuma';
     }
     const chave = 'vturb-painel|' + per.de + '|' + per.ate + '|' + String(req.query.players || '');
     // o guardado é o mesmo pra todo mundo: a lista completa da conta sai cortada pra quem tem limite de projeto
-    const dela = _projetosDoLimite(req.user) ? _escopoDe(readDB(), req.user).players : null;
+    const dela = _projetosDoLimite(req.user) ? _escopoDe(lerDB(), req.user).players : null;
     const cortar = x => (dela ? Object.assign({}, x, { todos: x.todos.filter(p => dela.has(String(p.id))), limitado: false }) : x);
     const pronto = _vivoGet(chave, 120 * 1000);
     if (pronto) return res.json(Object.assign({ doCache: true }, cortar(pronto)));
@@ -15316,7 +15353,7 @@ app.post('/api/funil/vivo', express.text({ type: '*/*', limit: '4kb' }), (req, r
 app.get('/api/funil/agora', authUsuario, (req, res) => {
   try {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
-    const dbj = readDB();
+    const dbj = lerDB();
     const esc = _escopoFunil(dbj, String(req.query.funil || ''));
     if (!esc) return res.status(404).json({ error: 'Funil não encontrado.' });
     const ag = _agoraDoFunil(esc), agora = Date.now();
@@ -15839,7 +15876,7 @@ function _funisCache() {
   if (_fcCache.em && Date.now() - _fcCache.em < 60000) return _fcCache;
   const novo = { em: Date.now(), funis: {}, etapaTipo: {}, etapaPitch: {}, urlEtapa: {}, pitchPlayer: {}, redirs: {} };
   try {
-    const db = readDB();
+    const db = lerDB();
     (Array.isArray(db.store[KEY_FUNIS]) ? db.store[KEY_FUNIS] : []).forEach(f => {
       if (!f || !f.id) return;
       novo.funis[f.id] = f;
@@ -16091,7 +16128,7 @@ function _pgCompleta(pgPrimeiro, pgAtual) {
 let _canaisMem = { em: 0, lista: [] };
 function _canaisCache() {
   if (_canaisMem.em && Date.now() - _canaisMem.em < 60000) return _canaisMem.lista;
-  try { _canaisMem = { em: Date.now(), lista: _canaisCfg(readDB()) }; }
+  try { _canaisMem = { em: Date.now(), lista: _canaisCfg(lerDB()) }; }
   catch (e) { _canaisMem.em = Date.now(); }
   return _canaisMem.lista;
 }
@@ -16801,7 +16838,7 @@ function _srFiltrar(lista, q) {
 app.get('/api/funil/pessoas', authUsuario, (req, res) => {
   try {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
-    const dbj = readDB();
+    const dbj = lerDB();
     const esc = _escopoFunil(dbj, String(req.query.funil || ''));
     if (!esc) return res.status(404).json({ error: 'Funil não encontrado.' });
     const fl = _leadsFiltro(req, esc);
@@ -17112,7 +17149,7 @@ app.get('/api/paginas', authUsuario, (req, res) => {
   try {
     const projeto = String(req.query.projeto || '').slice(0, 60);
     if (!projeto) return res.status(400).json({ error: 'Diga o projeto.' });
-    const db = readDB(), dir = _ehDir(req), per = _periodoMs(String(req.query.de || ''), String(req.query.ate || ''));
+    const db = lerDB(), dir = _ehDir(req), per = _periodoMs(String(req.query.de || ''), String(req.query.ate || ''));
     const lista = _paginasDoProjeto(db, projeto);
     if (_pessoas() && lista.length) {
       const urls = lista.map(p => p.url), ph = _ph(urls.length);
@@ -17204,7 +17241,7 @@ app.get('/api/metricas/campanha/agora', authUsuario, (req, res) => {
 // a ficha: histórico de versões e de medições
 app.get('/api/paginas/ficha', authUsuario, (req, res) => {
   try {
-    const url = _normPg(req.query.url), db = readDB();
+    const url = _normPg(req.query.url), db = lerDB();
     const p = _paginasReg(db).find(x => x.url === url);
     res.json({ ok: true, pagina: p || { url, versoes: [], velocidade: [] } });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -17377,7 +17414,7 @@ let _pxMetaCache = { em: 0, porFunil: {} };
 function _pxMetaDoFunil(funil) {
   if (Date.now() - _pxMetaCache.em > 60000) {
     try {
-      const db = readDB(), capi = _capiCfg(db), porFunil = {};
+      const db = lerDB(), capi = _capiCfg(db), porFunil = {};
       (Array.isArray(db.store[KEY_FUNIS]) ? db.store[KEY_FUNIS] : []).filter(Boolean).forEach(f => {
         const modo = _capiModo(capi, f.projeto || '');
         const ds = _destinosDoProjeto(db, capi, f.projeto || '').filter(d => d.naPagina && !d.legado);
@@ -17667,7 +17704,7 @@ app.get('/api/venda/:id', authUsuario, (req, res) => {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
     const o = _q('SELECT * FROM pedidos WHERE id=?').get(String(req.params.id || '').slice(0, 120));
     if (!o) return res.status(404).json({ error: 'Venda não encontrada.' });
-    const dbj = readDB(), dir = _ehDir(req);
+    const dbj = lerDB(), dir = _ehDir(req);
     const cod = _codigosDoPedido(dbj, o), de = cod._de || 'gravado'; delete cod._de;
     if (cod.fbclid) cod.fbclid = String(cod.fbclid).slice(0, 32) + '…';
     let linha = [];
@@ -17704,7 +17741,7 @@ app.get('/api/pessoa/:id', authUsuario, (req, res) => {
     const peds = _q('SELECT * FROM pedidos WHERE visitante=? OR (lead IS NOT NULL AND lead=?) ORDER BY em DESC LIMIT 40').all(id, v.lead || '');
     const sessoes = _q('SELECT * FROM sessoes WHERE visitante=? ORDER BY inicio DESC LIMIT 20').all(id);
     const evs = _q('SELECT * FROM eventos WHERE visitante=? ORDER BY em ASC LIMIT 600').all(id);
-    const dbj = readDB();
+    const dbj = lerDB();
     const funis = Array.isArray(dbj.store[KEY_FUNIS]) ? dbj.store[KEY_FUNIS] : [];
     const nomeEtapa = {}; funis.forEach(f => (f.etapas || []).forEach(e => { nomeEtapa[e.id] = e.nome; }));
     const funil = funis.find(f => f.id === v.funil) || null;
@@ -17899,7 +17936,7 @@ async function _campDia(dia, projetoId, podeBuscar) {
   if (pelaMeta) {
     // pela Meta é uma leitura daqui mesmo: não gasta busca nem depende da Utmify
     try {
-      const db = readDB(), pj = _metaProjOuNada(db, proj), doProj = _metaDoProjetoFn(db, pj), dbP = _pessoas();
+      const db = lerDB(), pj = _metaProjOuNada(db, proj), doProj = _metaDoProjetoFn(db, pj), dbP = _pessoas();
       const linhas = _q('SELECT id, nome, conta, gasto, imp, link_cliques FROM meta_camp_dia WHERE dia=?').all(dia).filter(c => doProj(c.conta, c.id, c.nome));
       dbP.exec('BEGIN');
       try {
@@ -18018,7 +18055,7 @@ async function _projetoIdDoFunil(f, req) {
 async function _projetoIdDoFunilCru(f) {
   if (_gastoPelaMeta()) {
     // pela Meta não pergunta à Utmify: o id guardado do dashboard (o mesmo de antes) ou, sem dashboard, o nome do projeto da Meta
-    const db = readDB(), nome = String(f.projeto || '').trim();
+    const db = lerDB(), nome = String(f.projeto || '').trim();
     const d = ((_utmifyMcpCfg(db) || {}).dashboards || []).find(x => String(x.nome || '').trim() === nome);
     return d ? String(d.id) : _metaProjDe(db, nome);
   }
@@ -18260,7 +18297,7 @@ function _gastoPorPosicao(de, ate, campIds) {
 app.get('/api/funil/resultado', authNegocio, async (req, res) => {
   try {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
-    const dbj = readDB();
+    const dbj = lerDB();
     const esc = _escopoFunil(dbj, String(req.query.funil || ''));
     if (!esc) return res.status(404).json({ error: 'Funil não encontrado.' });
     const f = esc.f, per = _periodoMs(String(req.query.de || ''), String(req.query.ate || ''));
@@ -18510,7 +18547,7 @@ app.post('/api/funil/notas', authUsuario, (req, res) => {
 // Vendas do funil ou sem origem, pra tela abrir a lista por trás do número
 app.get('/api/funil/vendas-lista', authNegocio, async (req, res) => {
   try {
-    const dbj = readDB();
+    const dbj = lerDB();
     const esc = _escopoFunil(dbj, String(req.query.funil || ''));
     if (!esc) return res.status(404).json({ error: 'Funil não encontrado.' });
     const per = _periodoMs(String(req.query.de || ''), String(req.query.ate || ''));
@@ -18604,7 +18641,7 @@ app.delete('/api/funil/adotar/:id', authUsuario, (req, res) => {
 
 // Imposto, taxa e custo — o que separa faturamento de dinheiro que fica.
 app.get('/api/custos', authUsuario, (req, res) => {
-  res.json({ ok: true, custos: _custosCfg(readDB()) });
+  res.json({ ok: true, custos: _custosCfg(lerDB()) });
 });
 
 app.post('/api/custos', authNegocio, (req, res) => {
@@ -20238,7 +20275,7 @@ function _produtosVendidos() {
 
 app.get('/api/produtos', authUsuario, (req, res) => {
   try {
-    const db = readDB(), lista = _produtosCfg(db), vendidos = _produtosVendidos();
+    const db = lerDB(), lista = _produtosCfg(db), vendidos = _produtosVendidos();
     const corte = Date.now() - 30 * 86400000, vistos = {};
     // Todo aviso conta, não só a venda paga: oferta nova costuma ter pix gerado
     // ou cartão recusado antes da primeira aprovada, e sem isso o produto não
@@ -20295,7 +20332,7 @@ app.post('/api/produtos', authNegocio, (req, res) => {
 
 app.get('/api/canais', authUsuario, (req, res) => {
   try {
-    const db = readDB(), c = db.store[KEY_CANAIS];
+    const db = lerDB(), c = db.store[KEY_CANAIS];
     res.json({ ok: true, lista: _canaisCfg(db), padrao: !(c && Array.isArray(c.lista) && c.lista.length) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -20326,7 +20363,7 @@ app.post('/api/canais', authNegocio, (req, res) => {
 app.get('/api/canais/resumo', authUsuario, async (req, res) => {
   try {
     const dias = Math.max(1, Math.min(90, parseInt(req.query.dias, 10) || 28));
-    const db = readDB(), canais = _canaisCfg(db);
+    const db = lerDB(), canais = _canaisCfg(db);
     const corte = Date.now() - dias * 86400000;
     // primeira origem conhecida de cada visitante (jornada guarda 7 dias)
     const origemDoVid = {};
@@ -20386,7 +20423,7 @@ app.get('/api/canais/resumo', authUsuario, async (req, res) => {
 app.get('/api/links/validador', authUsuario, (req, res) => {
   try {
     const dias = Math.max(1, Math.min(30, parseInt(req.query.dias, 10) || 7));
-    const db = readDB(), corte = Date.now() - dias * 86400000;
+    const db = lerDB(), corte = Date.now() - dias * 86400000;
     const por = {};
     const somar = (criativo, campanha, fonte, visita, venda, valor) => {
       const k = String(criativo || '').trim() || '(sem utm_content)';
@@ -20436,7 +20473,7 @@ app.get('/api/funil/pixel-saude', authUsuario, async (req, res) => {
     const fid = String(req.query.funil || '').slice(0, 80);
     const pronto = _pxsCache[fid];
     if (req.query.forcar !== '1' && pronto && Date.now() - pronto.em < 60 * 1000) return res.json(Object.assign({ doCache: true }, pronto.saida));
-    const dbj = readDB();
+    const dbj = lerDB();
     const esc = _escopoFunil(dbj, fid);
     if (!esc) return res.status(404).json({ error: 'Funil não encontrado.' });
     const f = esc.f, agora = Date.now(), ini7 = agora - 7 * 86400000, de7 = _diaBR(ini7), hoje = _diaBR(agora);
@@ -20606,7 +20643,7 @@ app.post('/api/funil/testar-url', authUsuario, async (req, res) => {
 app.get('/api/funil/fora-do-mapa', authUsuario, (req, res) => {
   try {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
-    const dbj = readDB();
+    const dbj = lerDB();
     const esc = _escopoFunil(dbj, String(req.query.funil || ''));
     if (!esc) return res.status(404).json({ error: 'Funil não encontrado.' });
     const per = _periodoMs(String(req.query.de || ''), String(req.query.ate || ''));
@@ -20640,7 +20677,7 @@ app.get('/api/funil/fora-do-mapa', authUsuario, (req, res) => {
 app.get('/api/funil/mapa-numeros', authUsuario, async (req, res) => {
   try {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
-    const dbj = readDB();
+    const dbj = lerDB();
     const esc = _escopoFunil(dbj, String(req.query.funil || ''));
     if (!esc) return res.status(404).json({ error: 'Funil não encontrado.' });
     const per = _periodoMs(String(req.query.de || ''), String(req.query.ate || ''));
@@ -20708,7 +20745,7 @@ function _ckSoma(lista, chave) {
 app.get('/api/funil/blocos', authUsuario, async (req, res) => {
   try {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
-    const dbj = readDB();
+    const dbj = lerDB();
     const esc = _escopoFunil(dbj, String(req.query.funil || ''));
     if (!esc) return res.status(404).json({ error: 'Funil não encontrado.' });
     const f = esc.f, per = _periodoMs(String(req.query.de || ''), String(req.query.ate || ''));
@@ -21203,7 +21240,7 @@ app.get('/api/funil/blocos', authUsuario, async (req, res) => {
 app.get('/api/funil/fluxo', authUsuario, async (req, res) => {
   try {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
-    const dbj = readDB();
+    const dbj = lerDB();
     const esc = _escopoFunil(dbj, String(req.query.funil || ''));
     if (!esc) return res.status(404).json({ error: 'Funil não encontrado.' });
     const per = _periodoMs(String(req.query.de || ''), String(req.query.ate || ''));
@@ -21305,7 +21342,7 @@ app.get('/api/funil/fluxo', authUsuario, async (req, res) => {
 app.get('/api/funil/ao-vivo', authUsuario, (req, res) => {
   try {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
-    const dbj = readDB();
+    const dbj = lerDB();
     const esc = _escopoFunil(dbj, String(req.query.funil || ''));
     if (!esc) return res.status(404).json({ error: 'Funil não encontrado.' });
     const agora = Date.now(), hoje = _diaBR(agora), iniHoje = Date.parse(hoje + 'T00:00:00-03:00');
@@ -21416,7 +21453,7 @@ function _nomeCurto(n) {
 app.get('/api/recuperacao', authNegocio, (req, res) => {
   try {
     const dias = Math.max(1, Math.min(60, parseInt(req.query.dias, 10) || 1));
-    const db = readDB(), agora = Date.now();
+    const db = lerDB(), agora = Date.now();
     // "hoje" é o dia de Brasília; os outros períodos contam pra trás
     const hojeBRT = new Date(agora - 3 * 3600000).toISOString().slice(0, 10);
     const inicio = dias === 1 ? new Date(hojeBRT + 'T03:00:00Z').getTime() : agora - dias * 86400000;
@@ -21800,7 +21837,7 @@ async function _regrasAvaliar(origem) {
 
 app.get('/api/regras', authNegocio, (req, res) => {
   try {
-    const db = readDB(), cfg = _regrasCfg(db);
+    const db = lerDB(), cfg = _regrasCfg(db);
     const hojeBRT = new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 10);
     const log = (Array.isArray(db.store[KEY_REGRAS_LOG]) ? db.store[KEY_REGRAS_LOG] : []).slice().reverse();
     const hoje = log.filter(x => x.dia === hojeBRT);
@@ -22014,7 +22051,7 @@ app.get('/api/funis/versao/:id', authUsuario, (req, res) => {
 
 app.get('/api/funil/vendas-por-pagina', authUsuario, (req, res) => {
   try {
-    const db = readDB();
+    const db = lerDB();
     const de  = String(req.query.de  || '').slice(0, 10);
     const ate = String(req.query.ate || '').slice(0, 10);
     const noDia = iso => (!de || String(iso).slice(0,10) >= de) &&
@@ -22222,7 +22259,7 @@ app.get('/api/funil/jornadas', authUsuario, (req, res) => {
   try {
     const funil = String(req.query.funil || '').slice(0, 80);
     const filtro = String(req.query.filtro || 'todas').slice(0, 40);
-    const db = readDB();
+    const db = lerDB();
     const f = (Array.isArray(db.store[KEY_FUNIS]) ? db.store[KEY_FUNIS] : [])
       .find(x => String(x.id) === funil) || null;
     // tipo de cada etapa: e o que deixa perguntar "chegou no checkout e nao comprou"
@@ -22591,7 +22628,7 @@ app.get('/api/funil/atencao', authUsuario, (req, res) => {
     if (!etapa && !soPg) return res.status(400).json({ error: 'Informe a etapa ou a página.' });
     const de  = String(req.query.de  || '').slice(0, 10);
     const ate = String(req.query.ate || '').slice(0, 10);
-    const db = readDB();
+    const db = lerDB();
     const idsEtapa = etapa ? _idsDaEtapa(db, etapa) : null;
     const pg = soPg;
     let linhas = (Array.isArray(db.store[KEY_ATENCAO]) ? db.store[KEY_ATENCAO] : [])
@@ -22980,7 +23017,7 @@ app.get('/api/ab/stats', authUsuario, (req, res) => {
   try {
     const slug = String(req.query.teste || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
     if (!slug) return res.status(400).json({ error: 'Informe o teste.' });
-    const db = readDB();
+    const db = lerDB();
     const r = (Array.isArray(db.store[KEY_REDIRS]) ? db.store[KEY_REDIRS] : [])
       .find(x => String(x.slug || '').toLowerCase() === slug);
     if (!r) return res.status(404).json({ error: 'Teste não encontrado.' });
@@ -23183,7 +23220,7 @@ function _veioDeAnuncio(visitantes, ini, fim) {
 // devolve também quem viu e quem abriu o checkout, pras setas do mapa.
 function _abV2(slug, de, ate, op) {
   op = op || {};
-  const dbj = op.dbj || readDB();
+  const dbj = op.dbj || lerDB();
   const r = (Array.isArray(dbj.store[KEY_REDIRS]) ? dbj.store[KEY_REDIRS] : []).find(x => String(x.slug || '').toLowerCase() === slug);
   if (!r) return null;
   const custos = _custosCfg(dbj);
@@ -23524,7 +23561,7 @@ app.get('/api/ab/v2', authUsuario, (req, res) => {
 // perguntas: se cada um fizesse a propria conta, a tela e o chat diriam numeros
 // diferentes pro mesmo funil — que foi o problema que a Jornada ja teve.
 function _funilStats(de, ate, funil) {
-    const db = readDB();
+    const db = lerDB();
     const ado = _mapaAdocao(db, funil);
     let linhas = Array.isArray(db.store[KEY_FSTATS]) ? db.store[KEY_FSTATS] : [];
     if (funil) linhas = linhas.filter(ado.aceita);
@@ -24631,7 +24668,7 @@ function _sortearVar(lista) {
 let _ckCache = { em: 0, porSlug: {} };
 function _ckTestesCache() {
   if (_ckCache.em && Date.now() - _ckCache.em < 60000) return _ckCache;
-  const db = readDB();
+  const db = lerDB();
   const porSlug = {};
   (Array.isArray(db.store[KEY_REDIRS]) ? db.store[KEY_REDIRS] : [])
     .filter(r => r && r.tipo === 'checkout' && r.ativo !== false && Array.isArray(r.destinos))
@@ -24663,7 +24700,7 @@ function _abBiscoito(slug) { return 'tmx_ab_' + (SOU_TMX ? '' : EMPRESA_MOTOR + 
 app.get('/r/:slug', (req, res) => {
   try {
     const slug = String(req.params.slug || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
-    const db = readDB();
+    const db = lerDB();
     const lista = Array.isArray(db.store[KEY_REDIRS]) ? db.store[KEY_REDIRS] : [];
     const r = lista.find(x => String(x.slug || '').toLowerCase() === slug && x.ativo !== false);
     if (!r || !Array.isArray(r.destinos) || !r.destinos.length) {
@@ -24746,7 +24783,7 @@ function _linkSlug(t) {
 app.get('/l/:slug', (req, res) => {
   try {
     const slug = _linkSlug(req.params.slug);
-    const db = readDB();
+    const db = lerDB();
     const l = _linksLista(db).find(x => x.slug === slug && x.ativo !== false);
     if (!l) return res.status(404).send('Link não encontrado.');
     let u; try { u = new URL(l.destino); } catch (e) { return res.status(404).send('Link sem destino válido.'); }
@@ -24793,7 +24830,7 @@ app.get('/l/:slug', (req, res) => {
 // números de cada link: cliques (visitas que entraram por ele) e vendas dessas pessoas
 app.get('/api/links/rastreados', authUsuario, (req, res) => {
   try {
-    const db = readDB(), dir = _ehDir(req), proj = String(req.query.projeto || '').slice(0, 80);
+    const db = lerDB(), dir = _ehDir(req), proj = String(req.query.projeto || '').slice(0, 80);
     const lista = _linksLista(db).filter(l => !proj || l.projeto === proj);
     const desde = Date.now() - 30 * 86400000, pdb = _pessoas();
     const links = lista.map(l => {
@@ -24862,7 +24899,7 @@ function _projetoDaCampanhaFn(db) {
 function _contaNomes() {
   const m = {};
   try { _q('SELECT conta, nome FROM meta_contas_nome').all().forEach(x => { m[x.conta] = x.nome; }); } catch (e) {}
-  ((_metaCfg() || {}).contas || []).forEach(c => { if (c.nome) m[c.conta] = c.nome; });
+  ((_metaCfg(lerDB()) || {}).contas || []).forEach(c => { if (c.nome) m[c.conta] = c.nome; });
   return m;
 }
 const _contaNomeVisto = new Map();   // a sincronização chama uma vez por campanha: grava só quando muda
@@ -24894,7 +24931,7 @@ app.get('/api/projeto/config', authUsuario, (req, res) => {
     if (!_pessoas()) return res.status(503).json({ error: 'A base de pessoas não abriu neste servidor.' });
     const projeto = String(req.query.projeto || '').slice(0, 80);
     if (!projeto) return res.status(400).json({ error: 'Qual projeto?' });
-    const db = readDB(), cfg = _projMetaCfg(db), meu = cfg[projeto] || { contas: [], regra: '' }, capi = _capiCfg(db), mc = _metaCfg(db) || {};
+    const db = lerDB(), cfg = _projMetaCfg(db), meu = cfg[projeto] || { contas: [], regra: '' }, capi = _capiCfg(db), mc = _metaCfg(db) || {};
     const desde = _diaBR(Date.now() - 13 * 86400000), nomes = _contaNomes();
     // Desconectou: as contas daquele perfil saem da tela na hora. O que cada projeto marcou fica guardado
     // e volta quando alguém conectar de novo. Quem nunca conectou segue vendo as contas da Utmify.
@@ -25052,7 +25089,7 @@ app.get('/api/projeto/vendas', authUsuario, (req, res) => {
     const projeto = String(req.query.projeto || '').slice(0, 80);
     const de = String(req.query.de || '').slice(0, 10), ate = String(req.query.ate || '').slice(0, 10);
     if (!projeto || !/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate)) return res.status(400).json({ error: 'Informe o projeto e o período.' });
-    const db = readDB(), dir = _ehDir(req), canais = _canaisCache() || [], doProjeto = _pedidoDoProjetoFn(db, projeto);
+    const db = lerDB(), dir = _ehDir(req), canais = _canaisCache() || [], doProjeto = _pedidoDoProjetoFn(db, projeto);
     const l = _q(`SELECT p.*, c.sinais capi_sinais, c.status capi_status FROM pedidos p LEFT JOIN capi_eventos c ON c.pedido = p.id
                   WHERE p.pago=1 AND p.dia>=? AND p.dia<=? ORDER BY p.em DESC LIMIT 2000`).all(de, ate).filter(doProjeto);
     const vendas = l.map(p => {
@@ -25085,7 +25122,7 @@ app.get('/api/projeto/reembolsos', authNegocio, (req, res) => {
     const projeto = String(req.query.projeto || '').slice(0, 80);
     const de = String(req.query.de || '').slice(0, 10), ate = String(req.query.ate || '').slice(0, 10);
     if (!projeto || !/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate)) return res.status(400).json({ error: 'Informe o projeto e o período.' });
-    const db = readDB(), doProjeto = _pedidoDoProjetoFn(db, projeto);
+    const db = lerDB(), doProjeto = _pedidoDoProjetoFn(db, projeto);
     // contato: o registro de vendas guarda nome, e-mail e telefone do checkout (a base de pessoas não)
     // (o Expert não recebe contato nenhum: sem lead pra baixar)
     const contato = {};
@@ -25170,7 +25207,7 @@ app.get('/api/vendas/por-canal', authUsuario, async (req, res) => {
       try { const { lista } = await _utmifyDashboardsAtivos(); const d = lista.find(x => String(x.id) === dash); if (d) projeto = String(d.nome || '').trim(); } catch (e) {}
       if (!projeto) return res.status(400).json({ error: 'Não achei esse projeto na Utmify.' });
     }
-    const db = readDB(), dir = _ehDir(req), custos = _custosCfg(db);
+    const db = lerDB(), dir = _ehDir(req), custos = _custosCfg(db);
     const liq = o => (o.liquido != null ? o.liquido : (Number(o.valor) || 0) * (1 - (custos.gateway || 0) / 100));
     let pagas = _q('SELECT * FROM pedidos WHERE dia BETWEEN ? AND ? AND pago=1 AND estorno=0 AND renovacao=0').all(de, ate);
     if (projeto) pagas = pagas.filter(_pedidoDoProjetoFn(db, projeto));
@@ -25502,7 +25539,7 @@ let _qzCache = { em: 0, porSlug: {}, porId: {} };
 function _qzQuizzes(forcar) {
   if (!forcar && Date.now() - _qzCache.em < 5000) return _qzCache;
   try {
-    const db = readDB();
+    const db = lerDB();
     const porSlug = {}, porId = {};
     (Array.isArray(db.store[KEY_QUIZZES]) ? db.store[KEY_QUIZZES] : []).forEach(q => {
       if (!q || !q.id) return;
@@ -25872,7 +25909,7 @@ function _quizStats(id, de, ate) {
     });
 
     // Venda entra pela mesma regra do teste A/B: toda venda com id de visitante no período
-    const db = readDB();
+    const db = lerDB();
     const compra = {};
     (Array.isArray(db.store[KEY_VENDAS]) ? db.store[KEY_VENDAS] : []).forEach(v => {
       if (!v || !v.vid || !_vendaPaga(v)) return;
@@ -26149,18 +26186,18 @@ function _mcpAutenticar(req) {
   if (!t && h.startsWith('Bearer ')) t = h.slice(7).trim();
   if (!t) return null;
   const hash = crypto.createHash('sha256').update(t).digest('hex');
-  let db;
-  try { db = readDB(); } catch (e) { return null; }
-  const achado = (db.api_tokens || []).find(x => x.hash === hash && x.ativo);
+  let achado;
+  try { achado = (lerDB().api_tokens || []).find(x => x.hash === hash && x.ativo); } catch (e) { return null; }
   if (!achado) return null;
   // Uma conversa dispara várias chamadas. Gravar o banco inteiro em cada uma
   // seria caro à toa, então o carimbo de uso é no máximo 1x por minuto.
   const agora = Date.now();
   if (!_mcpUso[hash] || agora - _mcpUso[hash] > 60000) {
     _mcpUso[hash] = agora;
-    achado.ultimoUso = new Date().toISOString();
-    achado.totalReqs = (achado.totalReqs || 0) + 1;
-    try { writeDB(db); } catch (e) {}
+    try {
+      const db = readDB(), t2 = (db.api_tokens || []).find(x => x.hash === hash && x.ativo);
+      if (t2) { t2.ultimoUso = new Date().toISOString(); t2.totalReqs = (t2.totalReqs || 0) + 1; writeDB(db); }
+    } catch (e) {}
   }
   return achado;
 }
@@ -26254,9 +26291,9 @@ function _vslGargalo(pts) {
 // depois as mais novas. Sem essa ordem, a VSL do momento ficava fora das 60 listadas.
 async function _mcpVsls(cfg) {
   const lst = await _vturbListaFresca(cfg);
-  const at = readDB().store.sl_vsl_ativas;
+  const at = lerDB().store.sl_vsl_ativas;
   const lig = Array.isArray(at) ? at.map(String) : [];
-  const doProj = _vslsPorProjeto(readDB().store);
+  const doProj = _vslsPorProjeto(lerDB().store);
   const lista = (lst.lista || []).map(p => Object.assign({}, p, { rodando: lig.indexOf(String(p.id)) >= 0, projeto: doProj.get(String(p.id)) || '' }))
     .sort((a, b) => (Number(b.rodando) - Number(a.rodando)) || String(b.criadoEm || '').localeCompare(String(a.criadoEm || '')));
   return { lista, fresca: !!lst.fresca };
@@ -26291,7 +26328,7 @@ function _arqQuando(it) {
   return id > 1e12 ? id : 0;
 }
 function _arqLer() {
-  const db = readDB();
+  const db = lerDB();
   const so = k => _filtrarPorTenant(Array.isArray(db.store[k]) ? db.store[k] : [], TENANT_INTERNO_ID);
   const nichos = so('sl_nichos'), ofertas = so('sl_ofertas_v2');
   const est = db.store.sl_arq_estrutura;
@@ -26717,7 +26754,7 @@ const _mcpRoas = (f, g) => g > 0 ? (f / g).toFixed(2).replace('.', ',') + 'x' : 
 const _mcpDdMm = d => String(d || '').split('-').reverse().slice(0, 2).join('/');
 const _MCP_CAMPO = { orcamento: 'orçamento', orc: 'orçamento', lance: 'lance', bid: 'limite de lance', status: 'situação', orc_conjunto: 'orçamento do conjunto', status_conjunto: 'situação do conjunto', status_anuncio: 'situação do anúncio' };
 async function _mcpAnaliseCampanha(a, tk) {
-  const db = readDB(), pelaMeta = _gastoPelaMeta(), dele = _mcpCampanhaDaChave(tk, db);
+  const db = lerDB(), pelaMeta = _gastoPelaMeta(), dele = _mcpCampanhaDaChave(tk, db);
   const per = (a.periodo || a.de) ? _mcpPeriodo(a) : _mcpPeriodo({ periodo: '7d' });
   let id = String(a.campanha || '').trim();
   if (!/^\d{6,}$/.test(id)) {
@@ -26800,7 +26837,7 @@ const _mcpMmSs = s => { s = Math.max(0, Math.round(Number(s) || 0)); return Math
 const _mcpPessoas = n => _mcpNum(n) + (n === 1 ? ' pessoa' : ' pessoas');
 function _mcpAoVivo(a, tk) {
   if (!_pessoas()) throw new Error('a base de visitas não abriu neste servidor');
-  const db = readDB(), agora = Date.now(), pedido = _mcpSoTrafego(tk) ? tk.projeto : String(a.projeto || '').trim();
+  const db = lerDB(), agora = Date.now(), pedido = _mcpSoTrafego(tk) ? tk.projeto : String(a.projeto || '').trim();
   let projeto = '';
   if (pedido) {
     const ps = _mcpProjetosTrafego(db);
@@ -26861,7 +26898,7 @@ function _mcpCorteDoAnuncio(tk, db) {
 }
 async function _mcpCaminhoAnuncio(a, tk) {
   if (!_pessoas()) throw new Error('a base de visitas não abriu neste servidor');
-  const db = readDB(), soTraf = _mcpSoTrafego(tk), noProj = soTraf ? ' no projeto ' + tk.projeto : '', corte = soTraf ? _mcpCorteDoAnuncio(tk, db) : null;
+  const db = lerDB(), soTraf = _mcpSoTrafego(tk), noProj = soTraf ? ' no projeto ' + tk.projeto : '', corte = soTraf ? _mcpCorteDoAnuncio(tk, db) : null;
   const per = (a.periodo || a.de) ? _mcpPeriodo(a) : _mcpPeriodo({ periodo: '7d' });
   const ini = Date.parse(per.de + 'T00:00:00-03:00'), fim = Date.parse(per.ate + 'T23:59:59-03:00'), faixas = { p: { de: per.de, ate: per.ate, ini, fim } };
   let pedido = String(a.anuncio || '').trim();
@@ -27046,7 +27083,7 @@ async function _mcpExecutar(nome, a, tk) {
       else if (nome !== 'analise_da_campanha' && !(nome === 'vsl_por_anuncio' && String(a.player || '').trim())) return _mcpPorProjeto(nome, a, tk, ps);
     }
     if (nome === 'como_esta_hoje' || nome === 'criativos_que_vendem') a.projeto = _gastoPelaMeta() ? tk.projeto : await _mcpDashDoProjeto(tk.projeto);
-    if (nome === 'vendas_recentes') return _mcpVendasDoProjeto(tk, a, readDB());
+    if (nome === 'vendas_recentes') return _mcpVendasDoProjeto(tk, a, lerDB());
   }
   if (nome === 'analise_da_campanha') return _mcpAnaliseCampanha(a, tk);
   if (nome === 'quem_esta_ao_vivo') return _mcpAoVivo(a, tk);
@@ -27059,7 +27096,7 @@ async function _mcpExecutar(nome, a, tk) {
   const per = _mcpPeriodo(a);
 
   if (nome === 'listar_projetos') {
-    const db = readDB();
+    const db = lerDB();
     let dashboards = [];
     try { dashboards = (await _utmifyDashboardsAtivos()).lista || []; } catch (e) {}
     const funis = (Array.isArray(db.store[KEY_FUNIS]) ? db.store[KEY_FUNIS] : []);
@@ -27077,7 +27114,7 @@ async function _mcpExecutar(nome, a, tk) {
   if (nome === 'como_esta_hoje') {
     // o gasto vem da Meta (ou da Utmify, sem a Meta); faturamento e vendas são os da SCALROI, como na tela
     const d = _panoramaComTmx(await _panoramaFonte(per.de, per.ate, String(a.projeto || '')), per.de, per.ate, String(a.projeto || ''), null,
-      _gastoPelaMeta() ? { nomeProj: _nomeDoProjeto(readDB(), String(a.projeto || '')), meta: true } : undefined);
+      _gastoPelaMeta() ? { nomeProj: _nomeDoProjeto(lerDB(), String(a.projeto || '')), meta: true } : undefined);
     const k = d.kpis || {}, p = k.pedidos || {};
     let t = 'COMO ESTÁ ' + per.rotulo.toUpperCase() + '\n\n' +
       'Investido:    ' + _mcpBrl(k.investimento) + '\n' +
@@ -27105,7 +27142,7 @@ async function _mcpExecutar(nome, a, tk) {
     const porNome = {};
     if (_gastoPelaMeta()) {
       // pela Meta: o gasto de cada anúncio e as vendas da SCALROI (o mesmo da aba Por Anúncio)
-      const db = readDB(), pj = _metaProjOuNada(db, String(a.projeto || ''));
+      const db = lerDB(), pj = _metaProjOuNada(db, String(a.projeto || ''));
       const r = _anunciosComTmx(_metaAnuncios(db, per.de, per.ate, pj), per.de, per.ate, '', { nomeProj: pj === _META_NENHUM ? _META_NENHUM : pj, meta: true });
       (r.anuncios || []).forEach(x => { porNome[(x.dashboard || '') + ' | ' + x.nome] = { nome: x.nome, projeto: x.dashboard || '', vendas: x.vendas || 0, receita: x.receita || 0, gasto: x.investimento || 0 }; });
     } else {
@@ -27148,7 +27185,7 @@ async function _mcpExecutar(nome, a, tk) {
   }
 
   if (nome === 'onde_perco_gente') {
-    const db = readDB();
+    const db = lerDB();
     if (!a.funil && !a.quiz) {
       const funis = (Array.isArray(db.store[KEY_FUNIS]) ? db.store[KEY_FUNIS] : []).map(f => '· funil: ' + f.nome + ' — id ' + f.id);
       const quizzes = (Array.isArray(db.store[KEY_QUIZZES]) ? db.store[KEY_QUIZZES] : []).map(q => '· quiz: ' + q.nome + ' — id ' + q.id);
@@ -27267,7 +27304,7 @@ async function _mcpExecutar(nome, a, tk) {
       st0 ? Number(st0.total_started_device_uniq || st0.total_started) || 0 : 0);
     if (!curva.length) return 'Sem dados de retenção pra essa VSL ' + per.rotulo + '.';
 
-    const db = readDB();
+    const db = lerDB();
     const metas = Object.assign({}, VSL_METAS_PADRAO, (db.store.sl_vsl_metas && typeof db.store.sl_vsl_metas === 'object') ? db.store.sl_vsl_metas : {});
     const selo = (k, v) => {
       const m = Number(metas[k]);

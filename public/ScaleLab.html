@@ -36033,9 +36033,9 @@ function gePintar(){
 // direta dao igual; com pre-venda + VSL divergem, e a diferenca diz qual das
 // duas esta fazendo o trabalho.
 function gePaginas(){
-  const el = document.getElementById('ge-paginas'); if(!el || _ehExpert()) return;
-  fetch('/api/funil/vendas-por-pagina?'+fnQsPeriodo())
-    .then(r => r.ok ? r.json() : null)
+  const el = document.getElementById('ge-paginas'); if(!el || _ehExpert() || fnAbaAtual !== 'geral') return;
+  fnPedir('/api/funil/vendas-por-pagina?'+fnQsPeriodo())
+    .then(x => x.ok ? x.d : null)
     .then(d => {
       if(!el.isConnected) return;
       if(!d || !d.ok){ el.innerHTML = ''; return; }
@@ -37603,13 +37603,27 @@ function fnPeriodoRotulo(){
   return (sel && sel.selectedIndex >= 0) ? sel.options[sel.selectedIndex].text : '';
 }
 
+// ── O mesmo pedido já saiu? Espera a resposta dele ──
+// Entrar num projeto chama a mesma busca duas ou três vezes quase juntas (o desenho, a lista de projetos e a
+// sincronização). Quem pede de novo em menos de 1 segundo, com o primeiro ainda no caminho, usa a mesma resposta.
+var _fnNoAr = {};
+function fnPedir(url){
+  var a = _fnNoAr[url];
+  if(a && Date.now() - a.em < 1000) return a.p;
+  var x = { em: Date.now() };
+  x.p = fetch(url).then(function(r){ return r.json().catch(function(){ return null; }).then(function(d){ return { ok:r.ok, st:r.status, d:d }; }); });
+  var soltar = function(){ if(_fnNoAr[url] === x) delete _fnNoAr[url]; };
+  x.p.then(soltar, soltar);
+  _fnNoAr[url] = x;
+  return x.p;
+}
 // ── números vindos do pixel ──
 function fnCarregarStats(){
   var f = fnAtual(); if(!f) return;
   // usava a própria conta de período aqui: "Ontem" e "Personalizado" não existiam
   // nela, então o cabeçalho continuava mostrando hoje enquanto as abas mudavam
-  fetch('/api/funil/stats?funil='+encodeURIComponent(f.id)+'&'+fnQsPeriodo())
-    .then(function(r){ return r.ok ? r.json() : null; })
+  fnPedir('/api/funil/stats?funil='+encodeURIComponent(f.id)+'&'+fnQsPeriodo())
+    .then(function(x){ return x.ok ? x.d : null; })
     .then(function(d){
       fnStats = {}; fnFeed = (d && d.feed) || [];
       fnFora = (d && d.foraDoMapa) || [];
@@ -37620,12 +37634,12 @@ function fnCarregarStats(){
   // Leads (pessoa única, páginas do mapa, sem o time). Antes cada tela contava
   // do seu jeito e o topo mostrava 7 chegadas contra 3.389 na Jornada.
   var fid = f.id, meu = ++fnNovosPedido;
-  fetch('/api/funil/blocos?funil='+encodeURIComponent(fid)+'&'+fnQsPeriodo())
-    .then(function(r){ return r.ok ? r.json() : null; })
+  fnPedir('/api/funil/blocos?funil='+encodeURIComponent(fid)+'&'+fnQsPeriodo())
+    .then(function(x){ return x.ok ? x.d : null; })
     .then(function(d){ if(meu !== fnNovosPedido) return; fnBlocos = (d && d.ok) ? d : null; fnNos(); fnFios(); mpForaLinha(); })
     .catch(function(){});
-  fetch('/api/funil/mapa-numeros?funil='+encodeURIComponent(fid)+'&'+fnQsPeriodo())
-    .then(function(r){ return r.ok ? r.json() : null; })
+  fnPedir('/api/funil/mapa-numeros?funil='+encodeURIComponent(fid)+'&'+fnQsPeriodo())
+    .then(function(x){ return x.ok ? x.d : null; })
     .then(function(d){ if(meu !== fnNovosPedido) return; fnNovos = (d && d.ok) ? d : null; fnPintarCtx(); fnNos(); fnFaixa(); fnFios(); if(fnAbaAtual==='geral') gePintar(); })
     .catch(function(){});
   var p = fnPeriodo();
@@ -37714,8 +37728,7 @@ function fnCarregarCliques(de, ate){
   if(_ehExpert()) return;   // os cliques do período já vêm em /api/funil/blocos
   var pid = fnProjId();
   fnCliquesErro = '';
-  fetch('/api/funil/cliques?de='+de+'&ate='+ate+(pid?'&projeto='+encodeURIComponent(pid):''))
-    .then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+  fnPedir('/api/funil/cliques?de='+de+'&ate='+ate+(pid?'&projeto='+encodeURIComponent(pid):''))
     .then(function(x){
       if(!x.ok || !x.d || !x.d.ok){
         fnCliquesErro = (x.d && x.d.error) || 'não consegui falar com a Utmify';
@@ -40007,7 +40020,9 @@ function abPintarLista(){
       '<div class="fx-vazio" style="margin:-8px 0 12px">Clique numa linha pra abrir.</div>'+
       (l.length ? linhas : '<div class="fx-vazio">Nenhum teste ainda. Crie o primeiro — ele devolve um link pra você colar no anúncio.</div>')+
     '</div>';
-  // busca os numeros de quem ainda nao tem
+  // busca os numeros de quem ainda nao tem, só com a aba aberta: esta lista é redesenhada junto com as outras abas,
+  // e abrir o Resultado puxava todos os testes do projeto sem ninguém ver (31/12/2026)
+  if(fnAbaAtual !== 'redir') return;
   l.forEach(function(r){ if(!abDados[r.slug]) abCarregar(r.slug); if(!abDados2[r.slug]) abCarregar2(r.slug); });
 }
 
@@ -40091,8 +40106,10 @@ function abPintarDetalhe(){
   var det = document.getElementById('ab-detalhe'); if(!det) return;
   var d2 = abDados2[r.slug];
   if(d2 && d2._chave !== abChave2()){ d2 = null; }
-  if(!d2) abCarregar2(r.slug);
-  if(!abDados[r.slug]) abCarregar(r.slug);
+  if(fnAbaAtual === 'redir'){
+    if(!d2) abCarregar2(r.slug);
+    if(!abDados[r.slug]) abCarregar(r.slug);
+  }
   det.innerHTML = '<button class="ab-voltar" onclick="abVoltar()">‹ Todos os testes e links</button>'+
     (d2 ? (r.tipo === 'checkout' ? ckV2Html(r, d2) : abV2Html(r, d2)) : '<div class="fx-vazio">Juntando as pessoas e as vendas de cada variante…</div>')+
     '<details class="v2-cx" style="margin-top:14px"'+(abConfAberta || !(r.destinos||[]).length ? ' open' : '')+' ontoggle="abConfAberta=this.open">'+
@@ -42008,7 +42025,7 @@ function fiSalvarCustos(bt){
 // ══════════════════════════════════════════════════════
 // ── 💰 RESULTADO ──
 // ══════════════════════════════════════════════════════
-var rsDados = null, rsPedido = 0, rsTimer = null;
+var rsDados = null, rsPedido = 0, rsTimer = null, rsTentou = 0;
 function rsCarregar(){
   var el = document.getElementById('rs-corpo'); if(!el) return;
   var f = fnAtual();
@@ -42020,15 +42037,24 @@ function rsCarregar(){
   }
   if(!rsDados || rsDados.funil.id !== f.id) el.innerHTML = '<div class="fx-vazio">Somando o gasto das campanhas deste funil, as vendas e as etapas…</div>';
   var meu = ++rsPedido;
-  v2Json('/api/funil/resultado?funil='+encodeURIComponent(f.id)+'&'+fnQsPeriodo())
-    .then(function(d){
+  fnPedir('/api/funil/resultado?funil='+encodeURIComponent(f.id)+'&'+fnQsPeriodo())
+    .then(function(x){
       if(meu !== rsPedido) return;
+      var d = x.d || {};
+      if(!x.ok) throw { message: d.error || ('erro '+x.st), resposta: true };
+      rsTentou = 0;
       rsDados = d; rsPintar();
       // a Utmify entrega um dia por vez: enquanto faltar dia, pede de novo
       clearTimeout(rsTimer);
       if(d.faltamDias > 0) rsTimer = setTimeout(function(){ if(fnAbaAtual === 'resultado') rsCarregar(); }, 2500);
     })
-    .catch(function(e){ if(meu === rsPedido) v2Erro(el, e.message); });
+    .catch(function(e){
+      if(meu !== rsPedido) return;
+      // a conexão caiu no meio (celular trocando de rede, app que ficou em segundo plano): tenta mais duas vezes antes de mostrar erro
+      if(!e.resposta && rsTentou < 2){ rsTentou++; clearTimeout(rsTimer); rsTimer = setTimeout(function(){ if(fnAbaAtual === 'resultado') rsCarregar(); }, 1500); return; }
+      rsTentou = 0;
+      v2Erro(el, e.resposta ? e.message : 'A conexão caiu. Confira a internet e toque em ↻ pra tentar de novo.');
+    });
 }
 // como a etapa anterior aparece na frase da passagem ("57% de quem chegou na página")
 var RS_VERBO = { cliques:'clicou no anúncio', chegaram:'chegou na página', play:'deu play', pitch:'passou do pitch', checkout:'clicou no botão', abriram:'abriu o checkout' };

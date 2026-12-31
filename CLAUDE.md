@@ -464,6 +464,13 @@ Restore is destructive but always snapshots `pre-restore` first. Require body `c
 
 - **Portuguese everywhere.** Route paths, log messages, UI strings, audit `action` keys, dedup keys, commit messages — all pt-BR. Match existing style; don't anglicize.
 - **Never touch `db.json` directly from code.** Always go through `readDB()` / `writeDB(db)`. These read the *whole* file, mutate in memory, then write the whole file. There's no partial update. Hold writes to one batch per handler when possible to avoid races.
+- **Só vai ler? Use `lerDB()`** (31/12/2026, "aqui tá demorando muito"). `readDB()` lê e interpreta o arquivo inteiro a cada chamada, e o
+  servidor é um processo só: abrir Projetos › Resultado no celular fazia umas 150 leituras, travava tudo por até 28 s ("Load failed") e o
+  pixel e o `/r/` dos anúncios esperavam junto. `lerDB()` devolve a mesma cópia pra todo mundo e só refaz quando o arquivo muda (gravou, já
+  vale no pedido seguinte, inclusive perda de acesso). **Nunca mudar o que vem dela** nem passar pra `writeDB` (que recusa): rota que grava
+  usa `readDB()`. `authUsuario`, `authDiretoria`, `/api/store`, `/api/updates`, `/r/`, `/l/`, as telas de Projetos e da Análise e o MCP já
+  usam. `TMX_CONFERIR_LEITURA=1` acusa no log quem mexeu na cópia. No app, `fnPedir` junta pedidos iguais no caminho, e a lista de Testes
+  A/B e "Qual página vende" só buscam com a aba aberta. `test/leitura-compartilhada.test.js`.
 - **Never delete via `/api/store/:key` PUT.** Use the lixeira flow. See "Sync protocol" above.
 - **Audit sensitive actions** via `audit(db, action, target, meta, userInfo)` — `authDiretoria` routes, deletes, restores, logins, token ops all do this. Follow the pattern when adding new admin actions. Retention is 90 days; hard cap 10k entries.
 - **Rate limits are already wired** globally (`/api/` 200/min, `/api/v1/` 60/min, `/api/auth/login` 5 per 10min per IP). Don't bypass — if a legitimate use case needs more, adjust the limiter, don't work around it.
