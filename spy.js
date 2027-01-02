@@ -323,6 +323,10 @@ function criarNucleo(o) {
   `);
   // 19/11: "Baixar este" (pedido de alguém da equipe) passa por cima da regra dos vídeos
   if (!db.prepare('PRAGMA table_info(spy_criativo)').all().some(c => c.name === 'baixar_pedido_em')) db.exec('ALTER TABLE spy_criativo ADD COLUMN baixar_pedido_em INTEGER');
+  // 02/01/2027: anúncio puxado pelo link, um por um. so_puxado=1 enquanto nenhuma coleta viu: a coleta não tira ele do ar
+  // (ele pode nem aparecer na busca da biblioteca); quem confere é o servidor, pelo id (conferirPuxados)
+  const colsBib = new Set(db.prepare('PRAGMA table_info(spy_anuncio_bib)').all().map(c => c.name));
+  for (const [c, tipo] of [['puxado_em', 'INTEGER'], ['puxado_por', 'TEXT'], ['so_puxado', 'INTEGER NOT NULL DEFAULT 0']]) if (!colsBib.has(c)) db.exec('ALTER TABLE spy_anuncio_bib ADD COLUMN ' + c + ' ' + tipo);
   // o servidor caiu no meio de um download ou transcrição: volta pra fila na próxima vez
   db.exec("UPDATE spy_criativo SET midia_status='pendente' WHERE midia_status='baixando'; UPDATE spy_criativo SET transcricao_status=NULL WHERE transcricao_status='rodando'");
   const Q = {};
@@ -609,6 +613,115 @@ function criarNucleo(o) {
     enfileirar([cid]);
     return { cid, na_fila: 1 };
   }
+  // ── Puxar UM anúncio pelo link (02/01/2027, pedido do Thiago: "colocar um link de um dos ads e puxar ele para dentro da
+  // ferramenta") ── O servidor abre o anúncio no Facebook (o mesmo navegador dos vídeos, um por vez), grava o anúncio inteiro e
+  // manda baixar o vídeo, passando por cima da regra dos vídeos. Não é coleta: não mexe na foto do dia nem tira ninguém do ar.
+  // Pedido de dentro de uma biblioteca entra nela; anúncio de outra página espera a pessoa confirmar. Sem biblioteca (bibId vazio),
+  // vai pra da página ou do domínio dele, e cadastra a da página se não existir.
+  const puxados = new Map();   // só na memória: reiniciou no meio, é só colar de novo
+  const puxadoPub = p => p && ({ id: p.id, anuncio_id: p.ad, biblioteca_id: p.bib || '', estado: p.estado, erro: p.erro || '', aviso: p.aviso || '', ja: !!p.ja, nova_biblioteca: !!p.nova,
+    criativo_id: p.cid ? resolver(p.cid) : '', pagina: p.pagina || '', dominio: p.dominio || '' });
+  const doDominio = (dominio, ref) => !!dominio && (dominio === ref || dominio.endsWith('.' + ref));
+  function ehDaBiblioteca(b, a) {
+    if (b.tipo === 'palavra' || (b.tipo === 'pagina' && a.page_id && a.page_id === b.referencia) || (b.tipo === 'dominio' && doDominio(a.dominio, b.referencia))) return true;
+    return !!q(`SELECT 1 FROM spy_anuncio_bib ab JOIN spy_anuncio x ON x.ad_archive_id=ab.ad_archive_id WHERE ab.biblioteca_id=?
+      AND ((?<>'' AND x.page_id=?) OR (?<>'' AND x.page_name=?) OR (?<>'' AND x.dominio=?)) LIMIT 1`).get(b.id, a.page_id || '', a.page_id || '', a.page_name || '', a.page_name || '', a.dominio || '', a.dominio || '');
+  }
+  function bibliotecaDoAnuncio(a) {
+    const bs = q("SELECT * FROM spy_biblioteca WHERE empresa=? AND COALESCE(status,'')<>'ignorada' AND tipo<>'palavra' ORDER BY ouro DESC, criado_em").all(EMP);
+    return bs.find(b => b.tipo === 'pagina' && a.page_id && b.referencia === a.page_id) || bs.find(b => b.tipo === 'dominio' && doDominio(a.dominio, b.referencia)) || bs.find(b => ehDaBiblioteca(b, a)) || null;
+  }
+  // a: o anúncio (formato do lerAnuncioMcp, ou a linha do banco); res: o que o navegador leu (sem ele, o anúncio já era conhecido e só entra na biblioteca)
+  function concluirPuxar(p, a, res) {
+    Object.assign(p, { pagina: a.page_name || '', dominio: a.dominio || '' });
+    let b = p.bib ? bibRow(p.bib) : bibliotecaDoAnuncio(a);
+    if (p.bib && !p.confirmado && !ehDaBiblioteca(b, a)) { p.estado = 'confirmar'; p.lido = { a, res }; return p; }
+    if (!b) {
+      if (!a.page_id && !a.dominio) throw erroHttp('Não consegui ver de que página é esse anúncio. Cadastre a biblioteca primeiro e puxe ele de dentro dela.');
+      const n = p.novaBib || {};
+      const r = criarBiblioteca({ tipo: a.page_id ? 'pagina' : 'dominio', referencia: a.page_id || a.dominio, pais: p.pais || 'BR', nome: n.nome || a.page_name || a.dominio, nicho_id: n.nicho_id, ouro: n.ouro }, p.por);
+      b = r.biblioteca; p.nova = !r.existente;
+    }
+    p.bib = b.id;
+    const t = agora(), adId = a.ad_archive_id;
+    p.ja = !!q('SELECT 1 FROM spy_anuncio_bib WHERE ad_archive_id=? AND biblioteca_id=?').get(adId, b.id);
+    let cid = tx(() => {
+      const ja = q('SELECT criativo_id FROM spy_anuncio WHERE ad_archive_id=?').get(adId);
+      const c = ja && ja.criativo_id ? resolver(ja.criativo_id) : criativoDe(a, t);
+      if (res) gravarAnuncio(a, c, b.pais, t, res.anuncio);
+      q(`INSERT INTO spy_anuncio_bib (ad_archive_id, biblioteca_id, ativo, visto_primeira_vez_em, visto_ultima_vez_em, puxado_em, puxado_por, so_puxado) VALUES (?,?,1,?,?,?,?,1)
+        ON CONFLICT(ad_archive_id, biblioteca_id) DO UPDATE SET ativo=1, visto_ultima_vez_em=excluded.visto_ultima_vez_em, puxado_em=excluded.puxado_em, puxado_por=excluded.puxado_por`).run(adId, b.id, t, t, t, p.por);
+      recalcular(c, t);
+      return c;
+    });
+    if (res && (res.video || res.imagem)) aplicarLink(adId, res);   // pode juntar com um vídeo igual que já estava guardado
+    else if (res && a.tipo !== 'texto') p.aviso = 'Entrou sem o vídeo: ' + (res.erro || 'ele não apareceu na página') + '.';
+    cid = resolver(q('SELECT criativo_id FROM spy_anuncio WHERE ad_archive_id=?').get(adId).criativo_id);
+    q('UPDATE spy_criativo SET baixar_pedido_em=? WHERE id=?').run(t, cid);
+    const c = q('SELECT midia_status FROM spy_criativo WHERE id=?').get(cid);
+    if (['pendente', 'aguardando', 'erro'].includes(c.midia_status)) enfileirar([cid]);
+    return Object.assign(p, { cid, estado: 'pronto', lido: null });
+  }
+  async function lerPuxado(p) {
+    try {
+      let res = null;
+      const r = (await o.buscador.buscar([p.ad], (id, x) => { res = x; }, { pais: p.pais, completo: true })) || {};
+      if (r.bloqueado || (res && res.login)) throw new Error('O Facebook pediu login ao servidor agora. Tente de novo daqui a pouco.');
+      if (res && res.saiu) throw new Error('O Facebook diz que esse anúncio não está na Biblioteca: ele saiu do ar, ou não roda ' + (p.pais === 'BR' ? 'no Brasil' : 'no país do link (' + p.pais + ')') + '.');
+      if (!res || !res.anuncio) throw new Error((res && res.erro) ? 'Não consegui ler o anúncio: ' + res.erro + '.' : (r.erro ? String(r.erro).split('\n')[0].slice(0, 300) : 'O Facebook não mostrou esse anúncio pro servidor. Tente de novo.'));
+      const semMidia = res.anuncio.tem_midia === false && !res.video && !res.imagem && !res.temVideo;
+      concluirPuxar(p, lerAnuncioMcp(Object.assign({}, res.anuncio, { ad_archive_id: p.ad, midia: { tipo: semMidia ? 'texto' : res.imagem && !res.video ? 'imagem' : 'video' } })), res);
+    } catch (e) { p.estado = 'erro'; p.erro = e.message; }
+    console.log('[SPY] anúncio pelo link (' + p.ad + '): ' + p.estado + (p.erro ? ' · ' + p.erro.slice(0, 200) : ''));
+  }
+  // devolve o andamento; a tela pergunta de novo até sair de "buscando"
+  function puxarAnuncio(bibId, d, por) {
+    d = d || {};
+    const b = bibId ? bibRow(bibId) : null;
+    if (bibId && !b) throw erroHttp('Biblioteca não encontrada.', 404);
+    const l = SpyLink.lerAnuncio(d.link);
+    if (!l) throw erroHttp('Não reconheci esse link. No Facebook, abra o menu do anúncio e clique em "Copiar link do anúncio".');
+    const agoraMs = agora();
+    for (const [k, p] of puxados) if (agoraMs - p.em > 3600000) puxados.delete(k);
+    const mesmo = [...puxados.values()].find(p => p.ad === l.id && (p.pedidoBib || '') === (bibId || '') && p.estado === 'buscando');
+    if (mesmo) return puxadoPub(mesmo);
+    if ([...puxados.values()].filter(p => p.estado === 'buscando').length >= 20) throw erroHttp('Já tem 20 anúncios na fila. Espere alguns entrarem.', 429);
+    const p = { id: novoId('px_'), ad: l.id, bib: b ? b.id : '', pedidoBib: bibId || '', pais: l.pais || (b && b.pais) || 'BR', por: String(por || ''), em: agoraMs, estado: 'buscando',
+      novaBib: { nome: d.nome, nicho_id: d.nicho_id, ouro: d.ouro !== false } };
+    puxados.set(p.id, p);
+    // já está no acervo, no ar e com o vídeo guardado: não precisa abrir o Facebook
+    const ja = q('SELECT * FROM spy_anuncio WHERE ad_archive_id=?').get(l.id);
+    const c = ja && ja.ativo && ja.criativo_id ? q('SELECT midia_status FROM spy_criativo WHERE id=?').get(resolver(ja.criativo_id)) : null;
+    if (c && ['ok', 'sem_midia'].includes(c.midia_status)) { concluirPuxar(p, ja, null); return puxadoPub(p); }
+    if (!o.buscador || !o.buscador.disponivel()) { puxados.delete(p.id); throw erroHttp('O navegador do servidor não está instalado: não dá pra abrir o anúncio.'); }
+    lerPuxado(p);
+    return puxadoPub(p);
+  }
+  function confirmarPuxar(id) {
+    const p = puxados.get(String(id));
+    if (!p || p.estado !== 'confirmar' || !p.lido) throw erroHttp('Esse pedido não está mais esperando. Cole o link de novo.', 404);
+    p.confirmado = true;
+    return puxadoPub(concluirPuxar(p, p.lido.a, p.lido.res));
+  }
+  const andamentoPuxar = id => puxadoPub(puxados.get(String(id)));
+  // depois de cada coleta: o anúncio puxado pelo link que nenhuma coleta viu. Se o Facebook diz que saiu, sai do ar aqui também.
+  function conferirPuxados(bibId) {
+    if (!o.buscador || !o.buscador.disponivel()) return Promise.resolve(0);
+    const b = bibRow(bibId), ids = q('SELECT ad_archive_id FROM spy_anuncio_bib WHERE biblioteca_id=? AND ativo=1 AND so_puxado=1 AND visto_ultima_vez_em<? ORDER BY visto_ultima_vez_em LIMIT 20')
+      .all(String(bibId), agora() - 12 * 3600000).map(r => r.ad_archive_id);
+    if (!b || !ids.length) return Promise.resolve(0);
+    let sairam = 0;
+    return o.buscador.buscar(ids, (id, r) => {
+      const t = agora();
+      if (r && r.saiu) tx(() => {
+        q('UPDATE spy_anuncio_bib SET ativo=0 WHERE ad_archive_id=?').run(id);
+        q('UPDATE spy_anuncio SET ativo=0, fim_veiculacao=COALESCE(fim_veiculacao, ?) WHERE ad_archive_id=?').run(Math.floor(t / 1000), id);
+        recalcular(resolver(q('SELECT criativo_id FROM spy_anuncio WHERE ad_archive_id=?').get(id).criativo_id), t);
+        sairam++;
+      });
+      else if (r && (r.video || r.imagem)) { q('UPDATE spy_anuncio_bib SET visto_ultima_vez_em=? WHERE ad_archive_id=? AND biblioteca_id=?').run(t, id, b.id); q('UPDATE spy_anuncio SET visto_ultima_vez_em=? WHERE ad_archive_id=?').run(t, id); }
+    }, { pais: b.pais || 'BR' }).then(() => sairam).catch(e => { console.error('[SPY] conferir anúncios puxados:', e.message); return sairam; });
+  }
   const estadoBusca = () => Object.assign({ disponivel: !!(o.buscador && o.buscador.disponivel()) }, busca);
   // Coleta registrada antes de 18/11 sem o link juntava os anúncios pela copy (a mesma copy roda com vídeos diferentes).
   // Separa uma vez: o 1º anúncio fica no criativo, cada um dos outros ganha o seu, com as mesmas etiquetas e família.
@@ -704,6 +817,21 @@ function criarNucleo(o) {
   }
 
   // ── Coleta: chega do Claude pelo MCP ──
+  // grava o anúncio (novo ou já conhecido) como no ar; o que veio vazio não apaga o que já se sabia
+  function gravarAnuncio(a, cid, pais, t, bruto) {
+    q(`INSERT INTO spy_anuncio (ad_archive_id, page_id, page_name, copy, titulo, cta_tipo, cta_texto, link_destino, dominio, legenda, inicio_veiculacao,
+      fim_veiculacao, ativo, quantidade, visto_primeira_vez_em, visto_ultima_vez_em, criativo_id, plataformas, pais, collation_id, tipo, midia_url, thumb_url, bruto_json)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,1,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(ad_archive_id) DO UPDATE SET page_id=COALESCE(NULLIF(excluded.page_id,''), page_id), page_name=COALESCE(NULLIF(excluded.page_name,''), page_name),
+      copy=COALESCE(NULLIF(excluded.copy,''), copy), titulo=COALESCE(NULLIF(excluded.titulo,''), titulo), cta_tipo=COALESCE(NULLIF(excluded.cta_tipo,''), cta_tipo),
+      cta_texto=COALESCE(NULLIF(excluded.cta_texto,''), cta_texto), link_destino=COALESCE(NULLIF(excluded.link_destino,''), link_destino),
+      dominio=COALESCE(NULLIF(excluded.dominio,''), dominio), legenda=COALESCE(NULLIF(excluded.legenda,''), legenda),
+      inicio_veiculacao=COALESCE(excluded.inicio_veiculacao, inicio_veiculacao), fim_veiculacao=NULL, ativo=1, quantidade=excluded.quantidade,
+      visto_ultima_vez_em=excluded.visto_ultima_vez_em, plataformas=excluded.plataformas, midia_url=COALESCE(NULLIF(excluded.midia_url,''), midia_url),
+      thumb_url=COALESCE(NULLIF(excluded.thumb_url,''), thumb_url), bruto_json=excluded.bruto_json`)
+    .run(a.ad_archive_id, a.page_id, a.page_name, a.copy, a.titulo, a.cta_tipo, a.cta_texto, a.link_destino, a.dominio, a.legenda, a.inicio, a.quantidade,
+      t, t, cid, JSON.stringify(a.plataformas), pais, a.collation_id, a.tipo, a.midia, a.thumb, JSON.stringify(bruto || {}));
+  }
   function fotoAnterior(bibId, dia) {
     const s = q('SELECT * FROM spy_snapshot WHERE biblioteca_id=? AND data<? ORDER BY data DESC LIMIT 1').get(bibId, dia);
     if (!s) return null;
@@ -729,7 +857,7 @@ function criarNucleo(o) {
     const ativos = new Set(anuncios.map(a => a.ad_archive_id).concat((Array.isArray(d.ativos_ids) ? d.ativos_ids : []).map(x => String(x).replace(/\D/g, '')).filter(Boolean)));
     if (!ativos.size) throw erroHttp('A coleta veio vazia: mande os anúncios em anuncios (e, se quiser, todos os ids no ar em ativos_ids).');
     return tx(() => {
-      const antes = new Set(q('SELECT ad_archive_id FROM spy_anuncio_bib WHERE biblioteca_id=? AND ativo=1').all(b.id).map(r => r.ad_archive_id));
+      const antes = new Set(q('SELECT ad_archive_id FROM spy_anuncio_bib WHERE biblioteca_id=? AND ativo=1 AND so_puxado=0').all(b.id).map(r => r.ad_archive_id));   // o puxado pelo link que nenhuma coleta viu fica de fora: conferirPuxados
       const tocados = new Set(), novosAds = [], semDados = [];
       const porId = new Map(anuncios.map(a => [a.ad_archive_id, a]));
       for (const id of ativos) {
@@ -740,24 +868,13 @@ function criarNucleo(o) {
         if (a) {
           cid = ja && ja.criativo_id ? resolver(ja.criativo_id) : criativoDe(a, t0);
           if (!ja) novosAds.push(id);
-          q(`INSERT INTO spy_anuncio (ad_archive_id, page_id, page_name, copy, titulo, cta_tipo, cta_texto, link_destino, dominio, legenda, inicio_veiculacao,
-              fim_veiculacao, ativo, quantidade, visto_primeira_vez_em, visto_ultima_vez_em, criativo_id, plataformas, pais, collation_id, tipo, midia_url, thumb_url, bruto_json)
-              VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL,1,?,?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(ad_archive_id) DO UPDATE SET page_id=COALESCE(NULLIF(excluded.page_id,''), page_id), page_name=COALESCE(NULLIF(excluded.page_name,''), page_name),
-              copy=COALESCE(NULLIF(excluded.copy,''), copy), titulo=COALESCE(NULLIF(excluded.titulo,''), titulo), cta_tipo=COALESCE(NULLIF(excluded.cta_tipo,''), cta_tipo),
-              cta_texto=COALESCE(NULLIF(excluded.cta_texto,''), cta_texto), link_destino=COALESCE(NULLIF(excluded.link_destino,''), link_destino),
-              dominio=COALESCE(NULLIF(excluded.dominio,''), dominio), legenda=COALESCE(NULLIF(excluded.legenda,''), legenda),
-              inicio_veiculacao=COALESCE(excluded.inicio_veiculacao, inicio_veiculacao), fim_veiculacao=NULL, ativo=1, quantidade=excluded.quantidade,
-              visto_ultima_vez_em=excluded.visto_ultima_vez_em, plataformas=excluded.plataformas, midia_url=COALESCE(NULLIF(excluded.midia_url,''), midia_url),
-              thumb_url=COALESCE(NULLIF(excluded.thumb_url,''), thumb_url), bruto_json=excluded.bruto_json`)
-            .run(id, a.page_id, a.page_name, a.copy, a.titulo, a.cta_tipo, a.cta_texto, a.link_destino, a.dominio, a.legenda, a.inicio, a.quantidade,
-              t0, t0, cid, JSON.stringify(a.plataformas), b.pais, a.collation_id, a.tipo, a.midia, a.thumb, JSON.stringify((d.anuncios || []).find(x => String(x && (x.ad_archive_id || x.id) || '').replace(/\D/g, '') === id) || {}));
+          gravarAnuncio(a, cid, b.pais, t0, (d.anuncios || []).find(x => String(x && (x.ad_archive_id || x.id) || '').replace(/\D/g, '') === id));
         } else {
           cid = resolver(ja.criativo_id);
           q('UPDATE spy_anuncio SET ativo=1, fim_veiculacao=NULL, visto_ultima_vez_em=? WHERE ad_archive_id=?').run(t0, id);
         }
         q(`INSERT INTO spy_anuncio_bib (ad_archive_id, biblioteca_id, ativo, visto_primeira_vez_em, visto_ultima_vez_em) VALUES (?,?,1,?,?)
-          ON CONFLICT(ad_archive_id, biblioteca_id) DO UPDATE SET ativo=1, visto_ultima_vez_em=excluded.visto_ultima_vez_em`).run(id, b.id, t0, t0);
+          ON CONFLICT(ad_archive_id, biblioteca_id) DO UPDATE SET ativo=1, visto_ultima_vez_em=excluded.visto_ultima_vez_em, so_puxado=0`).run(id, b.id, t0, t0);
         tocados.add(cid);
       }
       const somaAtivos = () => (q(`SELECT COALESCE(SUM(a.quantidade),0) n FROM spy_anuncio a WHERE a.ad_archive_id IN (SELECT value FROM json_each(?))`).get(JSON.stringify([...ativos])) || {}).n || 0;
@@ -1341,7 +1458,7 @@ function criarNucleo(o) {
   }
 
   return { db, q, EMP, cfgLer, cfgGravar, nichos, salvarNicho, regras, salvarRegras, bibRow, bibPub, criarBiblioteca, mudarBiblioteca, listarBibliotecas, adsConhecidos,
-    copiarPara, temDados, restaurarDe, registrarColeta, enfileirar, processar, paraTranscrever, pendentesDaBiblioteca, selecaoDeVideos, baixarDaBiblioteca, pedirVideo, regraTexto, salvarDoClaude, salvarDaTela, detalheBiblioteca, detalheCriativo, registrarFunil, funis,
+    copiarPara, temDados, restaurarDe, registrarColeta, enfileirar, processar, paraTranscrever, pendentesDaBiblioteca, selecaoDeVideos, baixarDaBiblioteca, pedirVideo, puxarAnuncio, confirmarPuxar, andamentoPuxar, conferirPuxados, regraTexto, salvarDoClaude, salvarDaTela, detalheBiblioteca, detalheCriativo, registrarFunil, funis,
     registrarRodada, rodadas, buscar, mercado, kpis, resolver, statusDe, folhaDeQuadros, temposDosQuadros, midiasFaltando, buscarVideos, estadoBusca, dividirPorCopy, aplicarLink, fila: () => ({ fila: fila.length, rodando }), agora };
 }
 
@@ -1669,7 +1786,7 @@ function criarAtendente({ midia, buscador, agora }) {
       if (uso.n + ids.length > VIDEOS_POR_DIA) return { ok: true, limite: true, achados: [], erro: 'Limite de ' + VIDEOS_POR_DIA + ' vídeos buscados por dia. O resto entra na próxima coleta, amanhã.' };
       uso.n += ids.length; usoDoDia.set(empresa, uso);
       const achados = [];
-      const r = await buscador.buscar(ids, (id, res) => { achados.push({ id, r: res }); }, { pais: /^[A-Z]{2}$/.test(String(p.pais || '')) ? p.pais : 'BR' });
+      const r = await buscador.buscar(ids, (id, res) => { achados.push({ id, r: res }); }, { pais: /^[A-Z]{2}$/.test(String(p.pais || '')) ? p.pais : 'BR', completo: p.completo === true });
       return { ok: true, achados, bloqueado: !!r.bloqueado, erro: r.erro || '' };
     }
     return { ok: false, erro: 'Pedido desconhecido.' };
@@ -1724,7 +1841,7 @@ function viaPortaria(pedir) {
     async buscar(ids, aoAchar, extra) {
       const res = { tentados: 0, achados: 0, erros: 0, bloqueado: false, erro: '' };
       for (let i = 0; i < ids.length; i += LOTE_BUSCA) {
-        const r = await pedir('spy-buscar', { ids: ids.slice(i, i + LOTE_BUSCA), pais: (extra && extra.pais) || 'BR' }, 60 * 60000);
+        const r = await pedir('spy-buscar', { ids: ids.slice(i, i + LOTE_BUSCA), pais: (extra && extra.pais) || 'BR', completo: !!(extra && extra.completo) }, 60 * 60000);
         if (!r || !r.ok) { res.erro = (r && r.erro) || 'a plataforma não respondeu'; break; }
         for (const x of r.achados || []) {
           res.tentados++;
@@ -1817,6 +1934,7 @@ module.exports = function montarSpy(d) {
   const config = () => ({ assemblyai: !!chaveTranscricao(), ffmpeg: !!FFMPEG, midia: portaria ? portaria.estado().midia : (midia ? midia.nome : 'nenhum'), fila: N.fila(), busca: N.estadoBusca() });
   // depois de cada coleta: só o que cumpre a regra dos vídeos (até o teto) é baixado ou buscado no Facebook
   function aposColeta(bibId) {
+    N.conferirPuxados(bibId);   // em segundo plano, na fila do navegador
     if (!midia) { const t = N.pendentesDaBiblioteca(bibId); if (t.length) N.enfileirar(t); return { na_fila: t.length, a_buscar: 0, abaixo_da_regra: N.selecaoDeVideos(bibId).abaixo_da_regra, esperando: 0 }; }
     return N.baixarDaBiblioteca(bibId, false);
   }
@@ -1853,6 +1971,20 @@ module.exports = function montarSpy(d) {
     if (!midia) return res.json({ ok: true, na_fila: 0, a_buscar: 0, motivo: 'O armazenamento dos vídeos não está ligado.' });
     res.json(Object.assign({ ok: true }, N.baixarDaBiblioteca(req.params.id, true)));
   });
+  // puxar UM anúncio pelo link: dentro de uma biblioteca, ou na lista (aí vai pra biblioteca da página dele)
+  const puxar = async (req, res) => {
+    if (portaria) await portaria.conferir();
+    const c = req.body || {};
+    resp(res, () => ({ pedido: N.puxarAnuncio(req.params.id || '', { link: c.link, nome: c.nome, nicho_id: c.nicho_id, ouro: c.ouro }, quem(req)) }));
+  };
+  app.post('/api/spy/bibliotecas/:id/puxar', authUsuario, puxar);
+  app.post('/api/spy/puxar', authUsuario, puxar);
+  app.get('/api/spy/puxar/:id', authUsuario, (req, res) => {
+    const p = N.andamentoPuxar(req.params.id);
+    if (!p) return res.status(404).json({ error: 'O servidor reiniciou no meio. Cole o link de novo.' });
+    res.json({ ok: true, pedido: p });
+  });
+  app.post('/api/spy/puxar/:id/confirmar', authUsuario, (req, res) => resp(res, () => ({ pedido: N.confirmarPuxar(req.params.id) })));
   app.get('/api/spy/criativos/:id', authUsuario, (req, res) => {
     const c = N.detalheCriativo(req.params.id);
     if (!c) return res.status(404).json({ error: 'Criativo não encontrado.' });

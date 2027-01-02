@@ -4285,6 +4285,12 @@ body.light-mode #spy-app{--sp-roxo:#7C3AED;--sp-verde:#16A34A;--sp-verm:#DC2626;
 #spy-app .sp-form-link .chk{height:36px;display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:13px;font-weight:600;cursor:pointer}
 #spy-app .sp-form-link .dica{grid-column:1/-1;margin-top:-4px;font-size:12px;color:var(--sp-mut)}
 @media (max-width:900px){#spy-app .sp-form-link{grid-template-columns:1fr 1fr}#spy-app .sp-form-link .sp-f:first-child{grid-column:1/-1}}
+/* puxar um anúncio pelo link, dentro da biblioteca: o mesmo formulário, só com o link e o botão */
+#spy-app .sp-form-link.um{grid-template-columns:minmax(0,1fr) auto}
+#spy-app .sp-form-link.um .sp-f:first-child{grid-column:auto}
+#spy-app .sp-form-link .dica.erro{color:var(--sp-verm)}#spy-app .sp-form-link .dica.ok{color:var(--sp-verde);font-weight:700}
+#spy-app .sp-form-link .dica a{color:var(--sp-verde);cursor:pointer;text-decoration:underline}
+@media (max-width:560px){#spy-app .sp-form-link.um{grid-template-columns:1fr}#spy-app .sp-form-link.um .sp-btn{width:100%}}
 /* filtros da lista */
 #spy-app .sp-filtros{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between}
 #spy-app .sp-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
@@ -10261,7 +10267,7 @@ function spyHtmlLista(){
       '<label class="sp-f">Nicho<select id="spy-link-nicho">'+porNicho+'</select></label>'+
       '<label class="chk"><input type="checkbox" id="spy-link-ouro" checked> Ouro (coleta todo dia)</label>'+
       '<button class="sp-btn pri" id="spy-link-btn" onclick="spyAddBib()">Adicionar biblioteca</button>'+
-      '<div class="dica" id="spy-link-tipo">Aceita view_all_page_id (página), busca por domínio ou por palavra (q=). A próxima coleta da rotina puxa os anúncios.</div>'+
+      '<div class="dica" id="spy-link-tipo">'+SPY_DICA_LINK+'</div>'+
     '</div></div>'+
     '<div class="sp-kpis">'+
       '<div class="sp-card sp-kpi"><div class="l">Bibliotecas</div><div class="v">'+bibs.filter(function(b){ return b.status !== 'ignorada' && b.status !== 'sugerida'; }).length+'</div><div class="s">'+bibs.filter(function(b){ return b.ouro; }).length+' ouro · '+bibs.filter(function(b){ return b.status === 'sugerida'; }).length+' sugeridas</div></div>'+
@@ -10285,17 +10291,23 @@ function spyHtmlComecar(temBib){
     p(3, false, 'Espere a primeira coleta', 'Os anúncios aparecem aqui. Os vídeos que cumprem a regra chegam sozinhos depois.')+
   '</div>';
 }
+var SPY_DICA_LINK = 'Aceita a página (view_all_page_id), a busca por domínio ou por palavra (q=), que a próxima coleta puxa, ou o link de um anúncio só, que entra na hora.';
+// na lista, só número é página (como sempre foi); link com ?id= é um anúncio
+function _spyLinkDeAnuncio(v){ return /^\d+$/.test(String(v || '').trim()) ? null : SpyLink.lerAnuncio(v); }
 function spyLinkDigitado(){
-  var v = (document.getElementById('spy-link')||{}).value || '', el = document.getElementById('spy-link-tipo');
+  var v = (document.getElementById('spy-link')||{}).value || '', el = document.getElementById('spy-link-tipo'), bt = document.getElementById('spy-link-btn');
   if(!el) return;
-  var l = SpyLink.ler(v);
-  el.textContent = !v.trim() ? 'Aceita view_all_page_id (página), busca por domínio ou por palavra (q=). A próxima coleta da rotina puxa os anúncios.' :
+  var l = SpyLink.ler(v), um = _spyLinkDeAnuncio(v);
+  if(bt) bt.textContent = um ? 'Puxar anúncio' : 'Adicionar biblioteca';
+  if(um){ el.textContent = 'Um anúncio · '+um.id+': entra na biblioteca da página dele. Se ela ainda não existir, cadastro com o nome, o nicho e o ouro daqui.'; el.style.color = ''; return; }
+  el.textContent = !v.trim() ? SPY_DICA_LINK :
     !l ? 'Não reconheci esse link.' : (l.tipo === 'pagina' ? 'Página · id '+l.referencia : (l.tipo === 'dominio' ? 'Domínio · ' : 'Palavra-chave · ')+l.referencia)+' · '+l.pais;
   el.style.color = v.trim() && !l ? '#DC2626' : '';
 }
 async function spyAddBib(){
   var link = ((document.getElementById('spy-link')||{}).value || '').trim();
-  if(!SpyLink.ler(link)){ tmxAviso('Cole um link da Biblioteca de Anúncios.\n\nCom view_all_page_id= (página) ou q= (domínio ou palavra).'); return; }
+  if(_spyLinkDeAnuncio(link)) return spyPuxarDaLista(link);
+  if(!SpyLink.ler(link)){ tmxAviso('Cole um link da Biblioteca de Anúncios.\n\nCom view_all_page_id= (página), q= (domínio ou palavra) ou id= (um anúncio).'); return; }
   var btn = document.getElementById('spy-link-btn'); if(btn) btn.disabled = true;
   try{
     var d = await _spyJson('/api/spy/bibliotecas', 'POST', { link:link, nome:(document.getElementById('spy-link-nome')||{}).value || '',
@@ -10314,21 +10326,100 @@ async function spyMudarBib(id, campos){
   }catch(e){ tmxAviso('Não consegui salvar.\n\n'+e.message); }
 }
 
+// ══ Puxar UM anúncio pelo link (02/01/2027, pedido do Thiago) ══
+// O servidor abre o anúncio no Facebook, grava ele inteiro e baixa o vídeo. A tela só pergunta se já terminou.
+var _spyPx = null;   // { bib (''= pela lista), txt, estado: ''|'buscando'|'pronto'|'erro', msg, cri, pedido }
+function _spyPxDe(bibId){ return _spyPx && _spyPx.bib === (bibId || '') ? _spyPx : (_spyPx && _spyPx.estado === 'buscando' ? { bib:bibId || '', txt:'', estado:'ocupado', msg:'' } : (_spyPx = { bib:bibId || '', txt:'', estado:'', msg:'' })); }
+function spyHtmlPuxar(b){
+  var p = _spyPxDe(b.id), anda = p.estado === 'buscando' || p.estado === 'ocupado';
+  var dica = p.estado === 'buscando' ? 'Abrindo o anúncio no Facebook… leva uns 20 segundos, ou mais se houver vídeos na fila. Pode continuar usando a tela.'
+    : p.estado === 'ocupado' ? 'Terminando de puxar outro anúncio…'
+    : p.estado === 'erro' ? _spyE(p.msg)
+    : p.estado === 'pronto' ? _spyE(p.msg)+' <a onclick="spyPuxadoVer()">Ver anúncio</a>'
+    : 'No Facebook, abra o menu do anúncio e clique em “Copiar link do anúncio”. Ele entra aqui com o texto e o vídeo, mesmo abaixo da regra.';
+  return '<div class="sp-card"><div class="sp-form-link um">'+
+    '<label class="sp-f">Puxar um anúncio pelo link<input id="spy-px" value="'+_spyE(p.txt)+'" placeholder="https://www.facebook.com/ads/library/?id=..." oninput="spyPuxarDigitado(this.value)" onkeydown="if(event.key===\'Enter\')spyPuxar(\''+b.id+'\')"'+(anda ? ' disabled' : '')+'></label>'+
+    '<button class="sp-btn pri" onclick="spyPuxar(\''+b.id+'\')"'+(anda ? ' disabled' : '')+'>'+(anda ? 'Puxando…' : 'Puxar anúncio')+'</button>'+
+    '<div class="dica'+(p.estado === 'erro' ? ' erro' : p.estado === 'pronto' ? ' ok' : '')+'" id="spy-px-dica" role="status">'+dica+'</div></div></div>';
+}
+function spyPuxarDigitado(v){ if(!_spyPx) return; _spyPx.txt = v; if(_spyPx.estado){ _spyPx.estado = ''; var el = document.getElementById('spy-px-dica'); if(el){ el.className = 'dica'; el.textContent = ''; } } }
+function _spyPxPintar(){ if(_spyPx && _spy.vista === 'biblioteca' && _spyDet && _spyVista()) _spyPintarBib(_spyDet); }
+function spyPuxar(bibId){
+  var p = _spyPxDe(bibId), v = ((document.getElementById('spy-px')||{}).value || '').trim();
+  if(p.estado === 'buscando' || p.estado === 'ocupado') return;
+  p.txt = v;
+  if(!SpyLink.lerAnuncio(v)){ p.estado = 'erro'; p.msg = v ? 'Não reconheci esse link. Precisa ser o de um anúncio, com ?id= no endereço.' : 'Cole o link de um anúncio da Biblioteca do Facebook.'; _spyPxPintar(); return; }
+  _spyPxIr('/api/spy/bibliotecas/'+encodeURIComponent(bibId)+'/puxar', { link:v });
+}
+function spyPuxarDaLista(link){
+  if(_spyPx && _spyPx.estado === 'buscando'){ tmxAviso('Ainda estou puxando outro anúncio. Espere ele terminar.'); return; }
+  _spyPx = { bib:'', txt:link, estado:'', msg:'' };
+  _spyPxIr('/api/spy/puxar', { link:link, nome:(document.getElementById('spy-link-nome')||{}).value || '', nicho_id:(document.getElementById('spy-link-nicho')||{}).value || '', ouro:!!(document.getElementById('spy-link-ouro')||{}).checked });
+}
+async function _spyPxIr(url, corpo){
+  var p = _spyPx; p.estado = 'buscando'; p.msg = ''; _spyPxPintar(); _spyPxLista();
+  var falhas = 0;
+  try{
+    var d = (await _spyJson(url, 'POST', corpo)).pedido;
+    while(true){
+      if(d.estado === 'confirmar'){
+        var ok = await tmxConfirmar('Este anúncio é de outra página\n\nEle é de “'+(d.pagina || 'página sem nome')+'”'+(d.dominio ? ', com link pra '+d.dominio : '')+'. Não achei essa página nem esse domínio nesta biblioteca. Puxar pra cá mesmo assim?');
+        if(!ok){ p.estado = ''; p.txt = ''; break; }
+        d = (await _spyJson('/api/spy/puxar/'+encodeURIComponent(d.id)+'/confirmar', 'POST', {})).pedido;
+        continue;
+      }
+      if(d.estado === 'erro') throw new Error(d.erro);
+      if(d.estado === 'pronto'){
+        p.estado = 'pronto'; p.txt = ''; p.cri = d.criativo_id;
+        p.msg = (d.ja ? 'Esse anúncio já estava nesta biblioteca.' : 'Anúncio de '+(d.pagina || d.dominio || 'página sem nome')+' puxado.')+(d.aviso ? ' '+d.aviso : '');
+        if(!p.bib){   // veio pela lista: abre a biblioteca onde ele entrou
+          p.bib = d.biblioteca_id;
+          if(d.nova_biblioteca) p.msg = 'Biblioteca cadastrada. '+p.msg;
+          spyCarregarPainel().catch(function(){});
+          if(_spyAqui() && _spy.aba === 'bibliotecas' && _spy.vista === 'lista'){ spyAbrirBib(d.biblioteca_id); return; }
+        }
+        _avisoTela(p.msg);
+        if(_spyAqui() && _spy.vista === 'biblioteca' && _spy.bib === p.bib){ _spyPxPintar(); spyVistaBiblioteca(_spyVista()); }
+        return;
+      }
+      await new Promise(function(r){ setTimeout(r, 2000); });
+      // uma falha de internet no meio não derruba: o servidor continua puxando
+      try{ d = (await _spyJson('/api/spy/puxar/'+encodeURIComponent(d.id))).pedido; falhas = 0; }catch(e){ if(++falhas >= 5 || /reiniciou/.test(e.message)) throw e; }
+    }
+  }catch(e){ p.estado = 'erro'; p.msg = e.message; if(!p.bib) tmxAviso('Não consegui puxar o anúncio.\n\n'+e.message); }
+  _spyPxPintar(); _spyPxLista();
+}
+// na lista, o andamento fica no botão e na dica do formulário
+function _spyPxLista(){
+  var bt = document.getElementById('spy-link-btn'), el = document.getElementById('spy-link-tipo'); if(!bt || !el || !_spyPx || _spyPx.bib) return;
+  var anda = _spyPx.estado === 'buscando'; bt.disabled = anda;
+  if(anda){ bt.textContent = 'Puxando…'; el.style.color = ''; el.textContent = 'Abrindo o anúncio no Facebook… leva uns 20 segundos, ou mais se houver vídeos na fila.'; } else spyLinkDigitado();
+}
+function spyPuxadoVer(){ if(_spyPx && _spyPx.cri) spyPrevia(_spyPx.cri); }
+
 // ══ Biblioteca (detalhe) ══
+// a tela se refaz sozinha enquanto os vídeos baixam: quem está digitando no campo não perde o lugar
+function _spyPintarBib(d){
+  var v = _spyVista(), a = document.activeElement, foco = a && a.id === 'spy-px' ? [a.selectionStart, a.selectionEnd] : null;
+  if(!v) return;
+  v.innerHTML = spyHtmlBiblioteca(d);
+  var n = foco && document.getElementById('spy-px');
+  if(n && !n.disabled){ n.focus({ preventScroll:true }); try{ n.setSelectionRange(foco[0], foco[1]); }catch(e){} }
+}
 function spyAbrirBib(id){ _spy.aba = 'bibliotecas'; _spy.vista = 'biblioteca'; _spy.bibAba = 'criativos'; _spy.fAng = ''; _spy.fFmt = ''; _spy.fSt = '';
   if(!_spyDet || _spyDet.biblioteca.id !== id) _spyDet = null; _spy.bib = id; spyRender(); window.scrollTo(0,0); }
 function spyVistaBiblioteca(v){
   var id = _spy.bib;
-  if(_spyDet && _spyDet.biblioteca.id === id) v.innerHTML = spyHtmlBiblioteca(_spyDet); else _spyCarregando(v, 'Carregando a biblioteca…');
+  if(_spyDet && _spyDet.biblioteca.id === id) _spyPintarBib(_spyDet); else _spyCarregando(v, 'Carregando a biblioteca…');
   _spyJson('/api/spy/bibliotecas/'+encodeURIComponent(id)).then(function(d){
     if(_spy.vista !== 'biblioteca' || _spy.bib !== id || !_spyVista()) return;
     var mudou = JSON.stringify(_spyDet) !== JSON.stringify(d);
     _spyDet = d;
-    if(mudou) _spyVista().innerHTML = spyHtmlBiblioteca(d);
+    if(mudou) _spyPintarBib(d);
     if((d.processamento || {}).pendentes || (d.busca && d.busca.rodando)) _spyAgendar(function(){ if(_spy.vista === 'biblioteca' && _spy.bib === id) spyVistaBiblioteca(_spyVista()); }, 8000);
   }).catch(function(e){ _spyFalhou(v, e); });
 }
-function spyFiltro(k, val){ _spy[k] = val; if(_spyDet && _spyVista()) _spyVista().innerHTML = spyHtmlBiblioteca(_spyDet); }
+function spyFiltro(k, val){ _spy[k] = val; if(_spyDet && _spyVista()) _spyPintarBib(_spyDet); }
 function spyCartao(c){
   _spyCards[c.id] = c;
   var ang = _spyEtq(c, 'angulo'), fmt = _spyEtq(c, 'formato'), k = _spyCor(c.familia && c.familia.id), st = SPY_ST[c.status] || SPY_ST.estavel;
@@ -10348,6 +10439,7 @@ function spyCartao(c){
 function spyHtmlBiblioteca(d){
   var b = d.biblioteca, k = d.kpis || {}, p = d.processamento || {}, n = _spyNicho(b.nicho_id);
   var todos = d.criativos.slice(), ativos = todos.filter(function(c){ return c.anuncios_ativos > 0; }), parados = todos.filter(function(c){ return c.anuncios_ativos === 0; });
+  var temAd = b.ultima_coleta_em || todos.length;   // antes da 1ª coleta pode ter anúncio puxado pelo link
   var fams = {}; ativos.forEach(function(c){ if(c.familia) fams[c.familia.id] = 1; });
   var cs = _spy.bibAba === 'saiu' ? parados : ativos.slice();
   var _fEtq = function(campo, v){ return function(c){ var e = _spyEtq(c, campo); return v === '__sem' ? !(e && e.valor) : !!e && e.valor === v; }; };
@@ -10368,7 +10460,7 @@ function spyHtmlBiblioteca(d){
   var linkDom = function(x, estilo){ return _spyLinkFora((d.destinos || {})[x] || x, _spyE(x)+' ↗', estilo); };
   var vslUrl = doms[0] ? _spyUrl((d.destinos || {})[doms[0]] || doms[0]) : '';
   var grade;
-  if(!b.ultima_coleta_em) grade = '<div class="sp-vazio">Ainda sem coleta. A rotina do Claude abre esta biblioteca no Chrome e manda os anúncios'+(b.ouro ? ' (ouro: todo dia)' : '')+'.<br>Pra coletar agora, peça no chat do Claude: “coleta a biblioteca '+_spyE(b.nome)+' no Spy”.</div>';
+  if(!temAd) grade = '<div class="sp-vazio">Ainda sem coleta. A rotina do Claude abre esta biblioteca no Chrome e manda os anúncios'+(b.ouro ? ' (ouro: todo dia)' : '')+'.<br>Pra coletar agora, peça no chat do Claude: “coleta a biblioteca '+_spyE(b.nome)+' no Spy”.</div>';
   else if(_spy.bibAba === 'anuncios'){
     var porCri = {}; todos.forEach(function(c){ porCri[c.id] = c; });
     var ads = d.anuncios || [];
@@ -10400,15 +10492,16 @@ function spyHtmlBiblioteca(d){
       '<div class="sp-lin">'+(b.ouro ? '<span class="sp-pill p-ouro">★ Ouro · coleta todo dia</span>' : '<button class="sp-btn sm" onclick="spyMudarBib(\''+b.id+'\',{ouro:true})">☆ Virar ouro</button>')+
       '<a class="sp-btn" href="'+_spyE(b.link)+'" target="_blank" rel="noopener">Abrir na Biblioteca</a>'+
       (vslUrl ? '<a class="sp-btn" href="'+_spyE(vslUrl)+'" target="_blank" rel="noopener noreferrer" title="'+_spyE(vslUrl)+'">Abrir a VSL ↗</a>' : '')+
-      (b.ultima_coleta_em ? '<button class="sp-btn pri" onclick="spyBaixarVideos(\''+b.id+'\')"'+(d.busca && d.busca.rodando && d.busca.desta ? ' disabled' : '')+'>'+(d.busca && d.busca.rodando && d.busca.desta ? 'Buscando vídeos…' : 'Baixar vídeos')+'</button>' : '')+'</div></div>'+
+      (temAd ? '<button class="sp-btn pri" onclick="spyBaixarVideos(\''+b.id+'\')"'+(d.busca && d.busca.rodando && d.busca.desta ? ' disabled' : '')+'>'+(d.busca && d.busca.rodando && d.busca.desta ? 'Buscando vídeos…' : 'Baixar vídeos')+'</button>' : '')+'</div></div>'+
     (b.erro ? '<div class="sp-aviso">'+_spyE(b.erro)+'</div>' : '')+
+    spyHtmlPuxar(b)+
     '<div class="sp-kpis">'+
       '<div class="sp-card sp-kpi"><div class="l">Anúncios ativos</div><div class="v">'+(b.ultima_coleta_em ? k.ads_ativos : '—')+'</div><div class="s">'+(dOnt !== null ? '<b class="'+_spyClasse(dOnt)+'">'+_spySinal(dOnt)+' vs. ontem</b> · ' : '')+(b.ultima_coleta_em ? 'coleta '+_spyQuando(b.ultima_coleta_em) : 'ainda não coletou')+'</div></div>'+
       '<div class="sp-card sp-kpi"><div class="l">Criativos únicos</div><div class="v">'+(k.criativos || 0)+'</div><div class="s">vídeos iguais contam uma vez</div></div>'+
       '<div class="sp-card sp-kpi"><div class="l">Famílias de roteiro</div><div class="v">'+(k.familias || 0)+'</div><div class="s">mesmo corpo, gancho diferente</div></div>'+
       '<div class="sp-card sp-kpi"><div class="l">Mais antigo no ar</div><div class="v">'+(k.mais_antigo_dias != null ? k.mais_antigo_dias+' dias' : '—')+'</div><div class="s">criativo ainda ativo</div></div>'+
     '</div>'+serie+
-    (b.ultima_coleta_em ? '<div class="sp-card sp-lin" style="gap:22px;">'+
+    (temAd ? '<div class="sp-card sp-lin" style="gap:22px;">'+
       '<div style="flex:1 1 240px;min-width:0;"><div class="sp-pq sp-mut">Funil (domínio mais usado)</div><b style="word-break:break-all;">'+(doms[0] ? linkDom(doms[0], 'color:var(--sp-verde);')+' <span class="sp-pq sp-mut">('+d.dominios[doms[0]]+' anúncios)</span>' : '—')+'</b>'+
         (doms.length > 1 ? '<div class="sp-pq sp-mut">Também: '+doms.slice(1, 5).map(function(x){ return linkDom(x, 'color:var(--sp-verde);')+' ('+d.dominios[x]+')'; }).join(', ')+'</div>' : '')+'</div>'+
       '<div style="flex:1 1 240px;"><div class="sp-pq sp-mut">Vídeos</div><b>'+p.guardados+' de '+p.total+' guardados · '+p.transcritos+' transcritos</b>'+
@@ -10424,7 +10517,7 @@ function spyHtmlBiblioteca(d){
       (d.funil_id ? '<a class="sp-pq" style="font-weight:700;cursor:pointer;color:var(--sp-verde);" onclick="_spy.funil=\''+d.funil_id+'\';spyIr(\'funis\')">ver funil vigiado ›</a>' : '')+
     '</div>' : '')+
     (b.ultima_coleta_em && d.raiox ? spyHtmlRaiox(d) : '')+
-    (b.ultima_coleta_em ? '<div class="sp-lin" id="spy-bib-abas">'+'<div class="sp-tabs">'+aba('criativos', 'Criativos', ativos.length)+aba('anuncios', 'Anúncios', (d.anuncios || []).filter(function(a){ return a.ativo; }).length)+aba('familias', 'Famílias', Object.keys(fams).length)+aba('saiu', 'Saíram do ar', parados.length)+'</div><span style="flex:1 1 10px;"></span>'+(_spy.bibAba === 'anuncios' ? '' :
+    (temAd ? '<div class="sp-lin" id="spy-bib-abas">'+'<div class="sp-tabs">'+aba('criativos', 'Criativos', ativos.length)+aba('anuncios', 'Anúncios', (d.anuncios || []).filter(function(a){ return a.ativo; }).length)+aba('familias', 'Famílias', Object.keys(fams).length)+aba('saiu', 'Saíram do ar', parados.length)+'</div><span style="flex:1 1 10px;"></span>'+(_spy.bibAba === 'anuncios' ? '' :
       '<select aria-label="Filtrar ângulo" onchange="spyFiltro(\'fAng\',this.value)"><option value="">Todos os ângulos</option>'+SpyLink.ANGULOS.map(function(a){ return '<option'+(_spy.fAng === a ? ' selected' : '')+'>'+_spyE(a)+'</option>'; }).join('')+'<option value="__sem"'+(_spy.fAng === '__sem' ? ' selected' : '')+'>Sem ângulo</option></select>'+
       '<select aria-label="Filtrar formato" onchange="spyFiltro(\'fFmt\',this.value)"><option value="">Todos os formatos</option>'+SpyLink.FORMATOS.map(function(a){ return '<option'+(_spy.fFmt === a ? ' selected' : '')+'>'+_spyE(a)+'</option>'; }).join('')+'<option value="__sem"'+(_spy.fFmt === '__sem' ? ' selected' : '')+'>Sem formato</option></select>'+
       '<select aria-label="Filtrar status" onchange="spyFiltro(\'fSt\',this.value)"><option value="">Todos os status</option>'+['novo','escalando','estavel'].map(function(s){ return '<option value="'+s+'"'+(_spy.fSt === s ? ' selected' : '')+'>'+SPY_ST[s][0]+'</option>'; }).join('')+'</select>'+
@@ -10439,7 +10532,7 @@ function _spyRxCor(campo, v){ return (campo === 'formato' ? SPY_COR_FMT : SPY_CO
 // clicou num formato, num ângulo ou em "sem formato": a aba Criativos só com eles
 function spyRxFiltrar(campo, valor, aba){
   _spy.bibAba = aba || 'criativos'; _spy.fAng = campo === 'angulo' ? valor : ''; _spy.fFmt = campo === 'formato' ? valor : '';
-  if(_spyDet && _spyVista()) _spyVista().innerHTML = spyHtmlBiblioteca(_spyDet);
+  if(_spyDet && _spyVista()) _spyPintarBib(_spyDet);
   var t = document.getElementById('spy-bib-abas'); if(t && t.scrollIntoView) try{ t.scrollIntoView({ block:'start', behavior:'smooth' }); }catch(e){}
 }
 function spyRxFamilias(){ spyRxFiltrar('', '', 'familias'); }

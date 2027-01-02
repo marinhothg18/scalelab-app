@@ -49,6 +49,22 @@
     return { tipo: 'palavra', referencia: q.replace(/\s+/g, ' '), pais: pais, searchType: st };
   }
 
+  // Link de UM anúncio (02/01/2027): ...facebook.com/ads/library/?id=1875744340100486, o "Copiar link do anúncio" do Facebook.
+  // Aceita também só o número, ou a linha "Identificação da biblioteca: 1875744340100486" copiada do cartão.
+  // Devolve { id, pais, pagina } (pagina = view_all_page_id, quando o endereço traz) ou null.
+  function lerAnuncio(texto) {
+    var v = String(texto || '').trim();
+    var so = /^(?:(?:identifica[çc][ãa]o da biblioteca|id da biblioteca|library id)\s*:?\s*)?(\d{8,20})$/i.exec(v);
+    if (so) return { id: so[1], pais: '', pagina: '' };
+    var m = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)?facebook\.com\/ads\/library[^\s]*/i.exec(v), u = null;
+    if (!m) return null;
+    try { u = new URL(/^https?:/i.test(m[0]) ? m[0] : 'https://' + m[0]); } catch (e) { return null; }
+    var id = String(u.searchParams.get('id') || '').trim();
+    if (!/^\d{8,20}$/.test(id)) return null;
+    var pais = String(u.searchParams.get('country') || '').toUpperCase(), pag = String(u.searchParams.get('view_all_page_id') || '');
+    return { id: id, pais: /^[A-Z]{2}$/.test(pais) ? pais : '', pagina: /^\d{5,}$/.test(pag) ? pag : '' };
+  }
+
   // Link pra abrir na Biblioteca da Meta (o mesmo formato que o Thiago cola)
   function montar(b) {
     var base = 'https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=' + encodeURIComponent(b.pais || 'BR') + '&media_type=all';
@@ -61,5 +77,5 @@
 
   function rotuloTipo(t) { return t === 'pagina' ? 'Página' : t === 'dominio' ? 'Domínio' : t === 'palavra' ? 'Palavra' : '—'; }
 
-  return { ANGULOS: ANGULOS, FORMATOS: FORMATOS, CAMPOS: CAMPOS, PARTES: PARTES, ler: ler, montar: montar, chave: chave, rotuloTipo: rotuloTipo, limparDominio: limparDominio, ehDominio: ehDominio };
+  return { ANGULOS: ANGULOS, FORMATOS: FORMATOS, CAMPOS: CAMPOS, PARTES: PARTES, ler: ler, lerAnuncio: lerAnuncio, montar: montar, chave: chave, rotuloTipo: rotuloTipo, limparDominio: limparDominio, ehDominio: ehDominio };
 });
