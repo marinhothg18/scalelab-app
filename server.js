@@ -16343,46 +16343,61 @@ function _pedidoRegistrar(venda, p, opts) {
 // da página cujo pitch mudou, e os últimos 3 dias das outras.
 // O minuto já calculado de cada página fica guardado na base (cfg 'pitch_paginas'): antes ficava só na memória, e um
 // minuto depois de cada publicação ele refazia 33 mil visitas de uma vez, com o sistema parado de 15 a 30 s (31/12/2026).
-// Só grava a linha que muda, uma página por vez, e entre uma e outra os outros pedidos passam.
-let _pitchAssinatura = null, _pitchTimer = null, _pitchRodando = false, _pitchDeNovo = false;
+// Guardar não bastou (02/01/2027, 20 s parado na publicação seguinte): conferir os 3 dias ainda lia todas as visitas de
+// cada página, com o disco frio de quem acabou de ligar. Agora vai pelo índice (pg, dia), PITCH_LOTE visitas por vez, só
+// grava a linha que muda, e entre um lote e outro os outros pedidos passam.
+const PITCH_LOTE = 100;
+let _pitchAssinatura = null, _pitchTimer = null, _pitchRodando = false, _pitchDeNovo = false, _pitchJaRodou = false;
 async function _pitchRecalcular() {
   if (_pitchRodando) { _pitchDeNovo = true; return; }
   const db = _pessoas(); if (!db) return;
   _pitchRodando = true;
+  const inicio = Date.now(); let marcadas = 0, vistas = 0, parada = 0;
   try {
     if (!_pitchAssinatura) { try { _pitchAssinatura = JSON.parse(_pCfg('pitch_paginas') || '{}') || {}; } catch (e) { _pitchAssinatura = {}; } }
     _fcCache.em = 0;
     const cache = _funisCache();
     const urls = {};
     Object.keys(cache.urlEtapa).forEach(u => { const p = cache.urlEtapa[u].pitch; if (p > 0) urls[u] = p; });
-    const desde3 = Date.now() - 3 * 86400000;
-    let marcadas = 0;
+    const desde3 = _diaBR(Date.now() - 3 * 86400000);
+    // o pedaço da vez: as visitas de uma página num dia, entre dois números de linha
+    const LOTE = 'pg = ? AND dia = ? AND rowid > ? AND rowid <= ?';
+    const VIDEO = 'CASE WHEN video >= ? THEN 1 ELSE 0 END';
+    const VIDEO_SES = 'CASE WHEN (SELECT s.video FROM sessoes s WHERE s.id = paginas.sessao) >= ? THEN 1 ELSE 0 END';
+    const TEM_PITCH = 'CASE WHEN EXISTS (SELECT 1 FROM paginas x WHERE x.sessao = sessoes.id AND x.pitch = 1) THEN 1 ELSE 0 END';
+    const PRIMEIRO = '(SELECT MIN(s.fim) FROM sessoes s WHERE s.visitante = visitantes.id AND s.pitch = 1)';
     for (const u of Object.keys(urls)) {
       const p = urls[u], mudou = _pitchAssinatura[u] !== p;
-      const desde = mudou ? 0 : desde3;
-      db.exec('BEGIN');
-      try {
-        // página com o próprio vídeo medido
-        const r = _q(`UPDATE paginas SET pitch = CASE WHEN video >= ? THEN 1 ELSE 0 END
-                      WHERE pg = ? AND video > 0 AND em >= ? AND pitch IS NOT (CASE WHEN video >= ? THEN 1 ELSE 0 END)`).run(p, u, desde, p);
-        // visitas de antes da medição por página: o vídeo da visita vale pra página de entrada dela
-        const r2 = _q(`UPDATE paginas SET pitch = CASE WHEN (SELECT s.video FROM sessoes s WHERE s.id = paginas.sessao) >= ? THEN 1 ELSE 0 END
-                       WHERE pg = ? AND video = 0 AND em >= ? AND sessao IN (SELECT s.id FROM sessoes s WHERE s.entrada = ? AND s.video > 0)
-                         AND pitch IS NOT (CASE WHEN (SELECT s.video FROM sessoes s WHERE s.id = paginas.sessao) >= ? THEN 1 ELSE 0 END)`).run(p, u, desde, u, p);
-        _q(`UPDATE sessoes SET pitch = CASE WHEN EXISTS (SELECT 1 FROM paginas x WHERE x.sessao = sessoes.id AND x.pitch = 1) THEN 1 ELSE 0 END
-            WHERE id IN (SELECT sessao FROM paginas WHERE pg = ? AND em >= ?)
-              AND pitch IS NOT (CASE WHEN EXISTS (SELECT 1 FROM paginas x WHERE x.sessao = sessoes.id AND x.pitch = 1) THEN 1 ELSE 0 END)`).run(u, desde);
-        _q(`UPDATE visitantes SET pitch_em = (SELECT MIN(s.fim) FROM sessoes s WHERE s.visitante = visitantes.id AND s.pitch = 1)
-            WHERE id IN (SELECT DISTINCT visitante FROM paginas WHERE pg = ? AND em >= ?)
-              AND pitch_em IS NOT (SELECT MIN(s.fim) FROM sessoes s WHERE s.visitante = visitantes.id AND s.pitch = 1)`).run(u, desde);
-        if (mudou) _pCfg('pitch_paginas', JSON.stringify(Object.assign({}, _pitchAssinatura, { [u]: p })));
-        db.exec('COMMIT');
-        marcadas += (r.changes || 0) + (r2.changes || 0);
-        _pitchAssinatura[u] = p;
-      } catch (e) { try { db.exec('ROLLBACK'); } catch (e2) {} throw e; }
-      await new Promise(r => setImmediate(r));
+      for (const { dia } of _q('SELECT DISTINCT dia FROM paginas WHERE pg = ? AND dia >= ?').all(u, mudou ? '' : desde3)) {
+        for (let de = 0; ;) {
+          const t0 = Date.now();
+          const l = _q(`SELECT MAX(r) ate, COUNT(*) n FROM (SELECT rowid r FROM paginas WHERE pg = ? AND dia = ? AND rowid > ? ORDER BY rowid LIMIT ${PITCH_LOTE})`).get(u, dia, de);
+          if (!l.n) break;
+          const lote = [u, dia, de, l.ate];
+          db.exec('BEGIN');
+          try {
+            // página com o próprio vídeo medido
+            const r = _q(`UPDATE paginas SET pitch = ${VIDEO} WHERE ${LOTE} AND video > 0 AND pitch IS NOT (${VIDEO})`).run(p, ...lote, p);
+            // visitas de antes da medição por página: o vídeo da visita vale pra página de entrada dela
+            const r2 = _q(`UPDATE paginas SET pitch = ${VIDEO_SES} WHERE ${LOTE} AND video = 0
+                             AND EXISTS (SELECT 1 FROM sessoes s WHERE s.id = paginas.sessao AND s.entrada = paginas.pg AND s.video > 0)
+                             AND pitch IS NOT (${VIDEO_SES})`).run(p, ...lote, p);
+            _q(`UPDATE sessoes SET pitch = ${TEM_PITCH} WHERE id IN (SELECT sessao FROM paginas WHERE ${LOTE}) AND pitch IS NOT (${TEM_PITCH})`).run(...lote);
+            _q(`UPDATE visitantes SET pitch_em = ${PRIMEIRO} WHERE id IN (SELECT visitante FROM paginas WHERE ${LOTE}) AND pitch_em IS NOT ${PRIMEIRO}`).run(...lote);
+            db.exec('COMMIT');
+            marcadas += (r.changes || 0) + (r2.changes || 0);
+          } catch (e) { try { db.exec('ROLLBACK'); } catch (e2) {} throw e; }
+          vistas += l.n; de = l.ate; parada = Math.max(parada, Date.now() - t0);
+          await new Promise(r => setImmediate(r));
+        }
+      }
+      // só depois da página inteira: caiu no meio, a próxima rodada refaz
+      if (mudou) { _pCfg('pitch_paginas', JSON.stringify(Object.assign({}, _pitchAssinatura, { [u]: p }))); _pitchAssinatura[u] = p; }
     }
     if (marcadas) console.log('[PESSOAS] pitch refeito em ' + marcadas + ' visita(s).');
+    // a primeira rodada depois de ligar é a mais lenta: fica registrado quanto levou e a maior parada
+    if (!_pitchJaRodou) console.log('[PESSOAS] pitch conferido em ' + vistas + ' visita(s), ' + (Date.now() - inicio) + ' ms no total, maior parada ' + parada + ' ms.');
+    _pitchJaRodou = true;
   } catch (e) { console.error('[PESSOAS] recálculo do pitch falhou:', e.message); }
   _pitchRodando = false;
   if (_pitchDeNovo) { _pitchDeNovo = false; setTimeout(_pitchRecalcular, 1000); }

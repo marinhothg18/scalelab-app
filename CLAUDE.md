@@ -338,8 +338,9 @@ Everything runs inside the single Node process — no external scheduler. If you
 
 - `_metaSincronizar` — every 15min light (today's spend only, `leve`), every hour full via `_metaRodar` (placements and change history).
 - `_pitchRecalcular` — 1 min depois de ligar e a cada 15 min: refaz a marca de quem passou do pitch (últimos 3 dias; tudo só da página cujo
-  minuto mudou). O que já foi calculado fica em `cfg.pitch_paginas` no `pessoas.sqlite`: sem isso, cada publicação parava o servidor de 15 a
-  30 s (31/12/2026). `test/pitch-recalculo.test.js`.
+  minuto mudou, guardado em `cfg.pitch_paginas` no `pessoas.sqlite`). Vai pelo índice `(pg, dia)`, 100 visitas por vez, soltando o servidor
+  entre um lote e outro: antes lia a tabela inteira com o disco frio e cada publicação parava o servidor uns 20 s (02/01/2027). Na primeira
+  rodada depois de ligar, o log diz quanto levou e a maior parada. `test/pitch-recalculo.test.js`.
 - `_lembretesRodar` — every 15min. Generates notifications for demandas (24h/6h/2h/30min/vencendo, atrasadas, rituais do dia, backlog 3d/7d). Dedup-keyed per day per rule per target. Also fires WhatsApp when `_notificarViaWhatsApp` is wired.
 - `_gerarRelatorioSemanal` — hourly check, fires only on configured weekday+hour (default Fri 18h). Writes to `sl_relatorios_semanais`, notifies destinatários, sends WhatsApp summary.
 - `_gerarRelatorioDiario` — hourly check, fires at configured hour (default 18h). Sends daily summary via WhatsApp + internal notif.
